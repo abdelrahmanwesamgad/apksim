@@ -41,7 +41,11 @@ public final class DeviceDocuments extends FileSystemProvider {
   private static final String[] DOCUMENT_COLUMNS = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_MIME_TYPE,
       Document.COLUMN_DISPLAY_NAME, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS, Document.COLUMN_SIZE};
 
-  /** Its package in the PackageManager, with the filter DocumentsContract.isDocumentUri looks for. */
+  /**
+   * Its package in the PackageManager, with the filter DocumentsContract.isDocumentUri looks for. It runs in the app's
+   * process but does not get the app's uid: the PackageManager would name this package for it, and an app that checks
+   * who calls it by uid would refuse itself.
+   */
   static void register(Application app) {
     try {
       android.content.pm.PackageInfo pi = new android.content.pm.PackageInfo();
@@ -52,7 +56,6 @@ public final class DeviceDocuments extends FileSystemProvider {
       pi.applicationInfo.packageName = PACKAGE;
       pi.applicationInfo.nonLocalizedLabel = "External Storage";
       pi.applicationInfo.enabled = true;
-      pi.applicationInfo.uid = app.getApplicationInfo().uid;  // (it runs in the app's process)
       pi.applicationInfo.flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM | android.content.pm.ApplicationInfo.FLAG_INSTALLED;
       ProviderInfo info = new ProviderInfo();
       info.packageName = PACKAGE;

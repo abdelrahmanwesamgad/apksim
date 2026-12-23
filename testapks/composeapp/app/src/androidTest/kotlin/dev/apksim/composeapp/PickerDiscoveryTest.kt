@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -98,6 +99,15 @@ class PickerDiscoveryTest {
     assertTrue("exported", pm.getActivityInfo(at, 0).exported)
     val listed = pm.getInstalledApplications(0).filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 }.map { it.packageName }
     assertFalse("$listed", at.packageName in listed)
+  }
+
+  // What stands in for the system runs in the app's process, but the app's uid stays the app's alone: a provider or a
+  // service that checks its caller asks whose the uid is.
+  @Test fun theAppsUidIsItsOwn() {
+    val pm = context.packageManager
+    assertNotNull("the device's documents", pm.resolveContentProvider("com.android.externalstorage.documents", 0))
+    assertEquals(context.packageName, pm.getNameForUid(Process.myUid()))
+    assertEquals(listOf(context.packageName), pm.getPackagesForUid(Process.myUid())!!.toList())
   }
 
   private companion object {

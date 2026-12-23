@@ -58,7 +58,8 @@ class DocumentsTest {
     resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id(of)), arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_FLAGS), null, null, null)!!
       .use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }
 
-  // First, and on a thread with no looper: whoever asks first makes the provider.
+  // Whoever asks first makes the provider. Nothing in this test has (whatever ran before it: the framework, and its
+  // providers with it, is reset between tests), so this thread does.
   @Test fun aThreadWithoutALooperCanAskFirst() {
     var type: String? = null
     Thread { type = runCatching { resolver.query(doc(), null, null, null, null)!!.use { it.moveToFirst(); it.getString(it.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)) } }.getOrElse { "$it" } }

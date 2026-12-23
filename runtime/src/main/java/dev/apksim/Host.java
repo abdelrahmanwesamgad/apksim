@@ -1996,7 +1996,7 @@ public class Host {
         }
         if (c == null) {
           if (forResult) {
-            results.outside(requester, next);  // a picker, or cancelled
+            results.outside(stack.peek(), next);  // a picker, or cancelled
           } else if (android.provider.Settings.ACTION_SETTINGS.equals(next.getAction()) && next.getPackage() == null) {
             // Apps expect a system Settings activity. Give the user a way back when there is none.
             System.err.println("[apksim] Android Settings is unavailable. Use locale fr-FR or launch with --locale fr-FR.");
@@ -2020,7 +2020,7 @@ public class Host {
           // Another app the system runs: it opens there, and a result comes back with `system result`.
           SystemLink.start(forResult ? results.elsewhere(requester, next) : 0, next, c);
         } else if (forResult) {
-          results.outside(requester, next);
+          results.outside(stack.peek(), next);
         } else if (!DeviceControls.openOnHost(next)) {
           System.err.println("[apksim] intent leaves the app, ignored: " + next);
         }

@@ -150,6 +150,7 @@ Activity Result APIs) comes back to the requester, and RESULT_CANCELED when the 
 activity that is not exported is refused (by the app that has it too, whatever the sender says): a request is answered
 RESULT_CANCELED, where a device would throw SecurityException. Only the app a request went to can answer it.
 A request to pick a file or a photo opens another app that has a filter for it; the Mac's file panel is for one nothing else answers.
+A folder or a place to save a file is chosen in a dialog over the app that asks, on that app's own /sdcard.
 Leaving the other app, or switching through a third app, while a request is still pending does not deliver a result:
 the request stays open until that app answers or ends. The requester then gets exactly one callback, and another
 switch does not deliver it again. `scripts/crossapp-check.py` checks this on the headless protocol path (it stands in

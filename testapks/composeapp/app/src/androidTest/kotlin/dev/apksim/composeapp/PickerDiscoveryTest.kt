@@ -36,6 +36,19 @@ class PickerDiscoveryTest {
     }
   }
 
+  @Test fun aFolderIsChosenAndAFileIsSaved() {
+    val folder = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+    val saves = listOf("*/*", "application/pdf", "text/plain").flatMap { type ->
+      val save = Intent(Intent.ACTION_CREATE_DOCUMENT).setType(type).putExtra(Intent.EXTRA_TITLE, "a")
+      listOf(save, Intent(save).addCategory(Intent.CATEGORY_OPENABLE))
+    }
+    for (ask in saves + folder) {
+      val at = ask.resolveActivity(context.packageManager)
+      assertNotNull("$ask", at)
+      assertEquals("$ask resolves outside the app", false, at.packageName == context.packageName)
+    }
+  }
+
   @Test fun aPhotoIsPickedFromTheImages() {
     val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val videos = MediaStore.Video.Media.EXTERNAL_CONTENT_URI

@@ -724,7 +724,44 @@ drive 'tap 515 1690' 'wait 800' 'tap-text Open doc' 'wait 500' 'pick /work/sampl
 drive 'tap-text Open doc' 'wait 500' 'pick cancel' 'wait 800' nodes \
   | grep -q 'text="doc: #2 cancelled"' \
   || { echo "ACTION_OPEN_DOCUMENT pick cancel did not clear previous selection" >&2; exit 1; }
+drive 'tap-text Open doc' 'wait 500' recreate 'wait 800' 'pick /work/sample-doc.txt' 'wait 800' nodes \
+  | grep -q 'text="doc: #1 sample-doc.txt (19 bytes) = apksim-doc-bytes-42"' \
+  || { echo "a picker's answer did not reach the activity that was recreated while it waited" >&2; exit 1; }
 rm -f "$PICK_DOC"
+
+# A folder (ACTION_OPEN_DOCUMENT_TREE) and a place to save a file (ACTION_CREATE_DOCUMENT) on the device's storage: by
+# `pick`, whose wrong answers leave the request waiting, and by hand in the chooser, which moves to a recreated activity.
+documents() {  # documents WANTED WHAT COMMAND...: in the commands' answers, or on the screen within 10 s
+  local want="$1" what="$2" out until=$((SECONDS + 10)); shift 2
+  out="$(drive "$@" nodes)"
+  while ! grep -Fq "$want" <<<"$out"; do
+    (( SECONDS < until )) || { echo "documents: $what: no $want in" >&2; echo "$out" >&2; exit 1; }
+    sleep 0.3
+    out+=$'\n'"$(drive nodes)"
+  done
+}
+documents 'text="folder: none"' "the screen" 'open apksim://documents' 'wait until textContains=saved: none present 10000'
+documents 'pick /tmp/a -> error: /tmp/a is not on the device' "a folder that is not the device's" 'tap-text Pick a folder' 'wait 500' 'pick /tmp/a'
+documents 'pick /sdcard/Download -> error: Android gives no app /sdcard/Download as a whole' "a folder no app gets" 'pick /sdcard/Download'
+documents 'text="Choose a folder"' "the chooser after the refused answers" 'wait 300'
+documents 'text="folder: #1 primary:My Trips has [], note hi"' "a folder with a space in its name" 'pick /sdcard/My Trips'
+documents 'text="folder: #2 primary:My Trips has [note.txt 2], note hi"' "the same folder by its other name" \
+  'tap-text Pick a folder' 'wait 500' 'pick /storage/emulated/0/My Trips'
+documents 'text="folder: #3 cancelled"' "a cancelled folder" 'tap-text Pick a folder' 'wait 500' 'pick cancel'
+documents 'text="saved: #1 primary:Download/trip report.txt = 7 bytes"' "a file under the suggested name" \
+  'tap-text Export report' 'wait 500' pick
+documents 'text="saved: #2 primary:My Trips/new/a b.txt = 7 bytes"' "a file under a name of its own" \
+  'tap-text Export report' 'wait 500' 'pick /sdcard/My Trips/new/a b.txt'
+documents 'text="Replace trip report.txt?"' "the chooser about a name that is taken" 'tap-text Export report' 'wait 500' 'tap-text Save'
+documents 'text="saved: #3 primary:Download/trip report.txt = 7 bytes"' "a file replaced in the chooser" 'tap-text Replace'
+documents 'text="/sdcard/My Trips"' "the chooser in the folder the app names" 'tap-text Pick a folder'
+documents 'text="/sdcard"' "the folder above it" 'tap-text ..'
+documents 'text="/sdcard/My Trips"' "a folder opened in the chooser, after a recreate" 'tap-text My Trips' 'wait 500' recreate
+documents 'text="folder: #4 primary:My Trips has [new/, note (1).txt 2, note.txt 2], note hi"' "the chooser after a recreate" \
+  'tap-text Use this folder'
+documents 'text="saved: #4 cancelled"' "Back in the chooser" 'tap-text Export report' 'wait 500' back
+documents 'pick cancel -> no picker is waiting' "a chooser whose activity is gone" 'tap-text Export report' 'wait 500' process-death 'wait 1000' 'pick cancel'
+drive back 'wait 1000' >/dev/null
 
 session_gaps
 }

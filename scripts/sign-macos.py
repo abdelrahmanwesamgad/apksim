@@ -80,6 +80,13 @@ def write_entitlements(tmp):
     return path
 
 
+def sign(path, identity, *options, entitlements=None):
+    """Every signature a release has, and the ad hoc ones that stand in for them, is made here."""
+    if entitlements:
+        options = ("--entitlements", entitlements, *options)
+    run("codesign", "--force", "--options", "runtime", "--sign", identity, *options, path)
+
+
 def ad_hoc_java(root, tmp):
     """A copy of the release's java signed as a release's is, but by nobody, so it needs no key. Its libraries keep
     their signatures: to this java they are someone else's, as a user's library is to a released one."""
@@ -90,7 +97,11 @@ def ad_hoc_java(root, tmp):
     java = jre / "bin/java"
     shutil.copyfile(root / "work/jre/bin/java", java)
     java.chmod(0o755)
-    run("codesign", "--force", "--options", "runtime", "--sign", "-", "--entitlements", write_entitlements(tmp), java)
+    # Without any entitlement it cannot load even the JDK's own libraries. Where it can, the check below shows nothing.
+    sign(java, "-")
+    if subprocess.run([java, "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        print("::warning::this Mac loads libraries signed by others without the entitlement: only java's list is checked here")
+    sign(java, "-", entitlements=write_entitlements(tmp))
     return java
 
 
@@ -103,7 +114,7 @@ def check_java(java, tmp):
         raise SystemExit(f"{java} is signed with the entitlements {sorted(entitlements)}, not {sorted(JAVA_ENTITLEMENTS)}")
     source, probe = tmp / "probe.c", tmp / "probe.dylib"
     source.write_text("int Agent_OnLoad(void *vm, char *options, void *reserved) { return 0; }\n")
-    run("cc", "-dynamiclib", "-o", probe, source)
+    run("cc", "-arch", "arm64", "-dynamiclib", "-o", probe, source)
     if subprocess.run([java, f"-agentpath:{probe}", "-version"]).returncode:
         raise SystemExit(f"{java} does not load a library signed by others: no ANGLE, so no Flutter app")
     print(f"{java} loads libraries signed by others")
@@ -116,12 +127,9 @@ def prepare_tree(root, identity, tmp, keychain=None):
     binaries = []
 
     def process(path):
-        options = ["--entitlements", entitlements] if path == java else []
-        if keychain:
-            options.extend(["--keychain", keychain])
         if identity:
-            run("codesign", "--force", "--options", "runtime", "--sign", identity,
-                "--timestamp", *options, path)
+            sign(path, identity, "--timestamp", *(["--keychain", keychain] if keychain else []),
+                 entitlements=entitlements if path == java else None)
         run("codesign", "--verify", "--strict", "--all-architectures", path)
         run("codesign", "-v", "-R=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists", path)
         binaries.append(path)

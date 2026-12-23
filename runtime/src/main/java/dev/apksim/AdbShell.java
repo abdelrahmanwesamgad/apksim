@@ -747,7 +747,8 @@ final class AdbShell {
         return reply(control("back"), false);
       }
       case "HOME" -> {
-        return reply(control("home"), false);
+        String r = control("home");
+        return reply(r.equals("no activity") ? "ok" : r, false);  // the home screen shows already
       }
       case "SLEEP" -> {
         return reply(quiet(control("lock")), false);
@@ -816,7 +817,7 @@ final class AdbShell {
    * the instance (Updates), which answers for this one and goes on with the command line after it.
    */
   private String install(List<Path> apks, List<String> a) throws Exception {
-    String r = Packages.install(apks, a.contains("-p"));
+    String r = Packages.install(apks, a.contains("-p"), stream != null && Updates.startsOver());
     if (r != null) return r;
     if (stream == null) return Updates.failure("only adb puts another build in place, not a shell in the app or a page");
     boolean told = redirected;
@@ -916,6 +917,7 @@ final class AdbShell {
         Parsed p = intent(a.subList(1, a.size()));
         if (p == null) return 1;
         Intent in = p.intent;
+        Updates.stopAsked = false;
         print("Starting: " + describe(in) + "\n");
         long t0 = System.nanoTime();
         String r;
@@ -942,6 +944,7 @@ final class AdbShell {
         Parsed p = intent(a.subList(1, a.size()));
         if (p == null) return 1;
         Intent in = p.intent;
+        Updates.stopAsked = false;
         print("Starting service: " + describe(in) + "\n");
         ComponentName c = onMain(() -> app().startService(in));
         if (c == null) {
@@ -993,11 +996,14 @@ final class AdbShell {
         return 0;
       }
       case "instrument" -> {
+        Updates.stopAsked = false;
         return instrument(a.subList(1, a.size()));
       }
       case "force-stop", "kill", "kill-all", "stop-app" -> {
-        // The app is this process, so stopping it would end the device too.
-        print("apksim: " + op + " is not supported: the app is this process (quit it with `adb shell apksim quit`)\n");
+        // The app is this process, so stopping it would end the device too. The next install acts on it, though.
+        if (op.equals("force-stop") && a.contains(pkg())) Updates.stopAsked = true;
+        print("apksim: " + op + " is not supported: the app is this process (quit it with `adb shell apksim quit`"
+            + (stream != null && Updates.startsOver() ? "; installing it now starts it over" : "") + ")\n");
         return 0;
       }
       case "get-current-user" -> {
@@ -1048,27 +1054,37 @@ final class AdbShell {
   /** Starts an activity of the app (bringing it back from home or lock first), as `am start` does. */
   private String start(Intent in) throws Exception {
     String pkg = pkg();
-    if (in.getComponent() != null && !in.getComponent().getPackageName().equals(pkg)) {
-      return "Error: Activity class {" + in.getComponent().flattenToShortString() + "} does not exist.";
-    }
+    // As a device says it, for a class the app lacks (below) too.
+    String missing = in.getComponent() == null ? null
+        : "Error type 3\nError: Activity class " + in.getComponent().toShortString() + " does not exist.";
+    if (missing != null && !in.getComponent().getPackageName().equals(pkg)) return missing;
     if (in.getComponent() == null && in.getPackage() == null) in.setPackage(pkg);
     ResolveInfo ri = onMain(() -> app().getPackageManager().resolveActivity(in, 0));
-    if (ri == null || ri.activityInfo == null) return "Error: Activity not started, unable to resolve " + describe(in);
+    if (ri == null || ri.activityInfo == null) {
+      return missing != null ? missing : "Error: Activity not started, unable to resolve " + describe(in);
+    }
     control("resume");
     String target = ri.activityInfo.packageName + "/" + ri.activityInfo.name;
     // (An alias counts as its targetActivity, as a device's ActivityRecord.mActivityComponent does.)
-    if (AppInfo.activityClass(ri.activityInfo.name).equals(control("activity")) && in.getData() == null && in.getExtras() == null
+    String cls = AppInfo.activityClass(ri.activityInfo.name), top = control("activity");
+    if (cls.equals(top) && in.getData() == null && in.getExtras() == null
         && (in.getFlags() & ~Intent.FLAG_ACTIVITY_NEW_TASK) == 0) {
       // As on a device, launching what is already running brings it to the front instead of stacking a copy.
       print("Warning: Activity not started, its current task has been brought to the front\n");
       return target;
     }
     in.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-    onMain(() -> {
+    // As Host.deliverToRunning, which starts it: a singleTop activity that is on top gets the intent.
+    boolean delivered = cls.equals(top) && (ri.activityInfo.launchMode == android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP
+        || (in.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0);
+    boolean front = onMain(() -> {
       app().startActivity(in);
-      return null;
+      return !delivered && !TestActivities.testRun() && AppTasks.bringsToFront(in, cls, ri.activityInfo);
     });
-    return target;
+    if (!front) return target;
+    // The task stays as it is, and the intent's extras are lost.
+    print("Warning: Activity not started, its current task has been brought to the front\n");
+    return ri.activityInfo.packageName + "/" + top;
   }
 
   private static final class Parsed {
@@ -1083,12 +1099,13 @@ final class AdbShell {
     }
   }
 
-  /** am's intent arguments: -a -d -t -c -n -p -f, --es/--ez/--ei/--el/--ef/--eu/--esn extras, a few flags, a trailing URI or package. */
+  /** am's intent arguments: -a -d -t -c -n -p -f, --es/--ez/--ei/--el/--ef/--eu/--esn extras, a few flags, a trailing URI, component or package. */
   private Parsed intent(List<String> a) throws IOException {
     Parsed p = new Parsed();
     Intent in = p.intent;
     String data = null;
     String type = null;
+    boolean launcher = false;
     for (int i = 0; i < a.size(); i++) {
       String o = a.get(i);
       String v = i + 1 < a.size() ? a.get(i + 1) : null;
@@ -1185,8 +1202,17 @@ final class AdbShell {
             } else if (o.contains(":")) {
               data = o;
             } else {
-              in.setPackage(o);
-              p.other = true;
+              // A component (flutter run's `am start ... PKG/PKG.MainActivity`) or a package, to launch as its icon does,
+              // but for what the options name (Intent.parseCommandArgs).
+              if (o.contains("/")) {
+                ComponentName c = ComponentName.unflattenFromString(o);
+                if (c == null) throw new IllegalArgumentException("Bad component name: " + o);
+                in.setComponent(c);
+              } else {
+                in.setPackage(o);
+                p.other = true;
+              }
+              launcher = true;
             }
           }
         }
@@ -1194,6 +1220,10 @@ final class AdbShell {
         print("Error: bad argument for " + o + ": " + e.getMessage() + "\n");
         return null;
       }
+    }
+    if (launcher && in.getAction() == null) {
+      in.setAction(Intent.ACTION_MAIN);
+      if (in.getCategories() == null) in.addCategory(Intent.CATEGORY_LAUNCHER);
     }
     if (data != null && type != null) in.setDataAndType(Uri.parse(data), type);
     else if (data != null) in.setData(Uri.parse(data));
@@ -1649,6 +1679,7 @@ final class AdbShell {
       print("** No activities found to run, monkey aborted.\n");
       return 1;
     }
+    Updates.stopAsked = false;
     String r = start(in);
     if (r.startsWith("Error")) {
       print(r + "\n");
@@ -2557,7 +2588,7 @@ final class AdbShell {
         return Thermal.command(a);
       }
       case "touchmode" -> {
-        return TouchMode.command(a);  // until the next test's setup
+        return TouchMode.command(a);  // carries over to later tests in the process, as on a device
       }
       case "fold" -> {
         return Fold.testRunCommand(a);  // until the next test's setup

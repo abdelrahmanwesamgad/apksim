@@ -56,12 +56,12 @@ Tools that run an on-device server, such as the Android CLI's `android layout`, 
 **Installing a new build:** `adb install -r app.apk` (or `install-multiple` for splits, `pm install`, Gradle's
 `installDebug`, an Expo or Android Studio run) of another build of the app the instance runs restarts it with that build, as an update on a
 device does: the same launch options, the app's data and granted permissions kept, the same adb serial. `Success` means the
-new build is in place and starting. If it crashes as it starts, the instance ends as after any crash: launch it again. The same build again is a no-op. As on a device, a build signed with another key and a downgrade (without `-d`) are
+new build is in place and starting. If it crashes as it starts, the instance ends as after any crash: launch it again. The same build again is a no-op, except after `am force-stop`: then any install restarts the app and leaves its activity for `am start`, which is how `flutter run` starts it. As on a device, a build signed with another key and a downgrade (without `-d`) are
 refused. The file you launched is not changed: apksim runs a copy of the new build for as long as the instance lives, so
 launching the old file again runs the old build. `--no-relaunch-on-exit`, test runs, and `apksim serve` and `beam` sessions keep the build
 they started with.
 
-**Not supported:** other apps alongside the running one, `am force-stop`, `jdwp` (use `--debug`), and
+**Not supported:** other apps alongside the running one, `am force-stop` by itself (it only makes the next install start the app over), `jdwp` (use `--debug`), and
 interactive shell v2 or separate stderr.
 
 ## In Android Studio's Device Manager
@@ -108,7 +108,7 @@ against the AVD (`scripts/avd-check.py`).
 
 Use `apksim maestro` for flows that stop the app, launch it cold or clear its data. Put `adb` and the Maestro CLI
 on PATH. This integration was tested on macOS and in the Linux image (arm64) with Maestro 2.2.0. It depends on that
-version's Android driver. Its typing (`inputText`, `eraseText`, `pressKey`), `stopApp` and `clearState` were also
+version's Android driver. Its typing (`inputText`, `eraseText`, `pressKey`), `stopApp`, `openLink` and `clearState` were also
 run with Maestro 2.13.0 on macOS; other versions have not been tried. Install grpcio in a virtual environment, then
 run the flow with the APK it targets. In a container, use [an image built on
 apksim's](linux-docker.md#maestro-in-docker).
@@ -128,10 +128,24 @@ The runner replays Maestro's runtime permission commands after restart. Grants m
 dialog do not carry over.
 
 - `stopApp` ends the app JVM. A subsequent `launchApp` runs a new process with the same files and databases.
+- `launchApp` leaves one launcher activity, whose `getIntent()` has the `arguments`, so `back` leaves the app. With
+  `stopApp: false` a running app comes to the front on the screen it was on. As on a device, new arguments then reach
+  it in `onNewIntent` only if the launcher activity is `singleTask` or `singleInstance` (which also closes the screens
+  over it), or `singleTop` and on top. In other cases they are lost. If a link started the app, a new launcher activity
+  opens over the link's.
+- `openLink` after `stopApp` also starts a new process. The link's activity is the first one, `getIntent()` has the
+  link, and `back` leaves the app. A link that no activity of the app takes fails the flow and leaves the app stopped.
+- After `stopApp` the screen is empty, as if the launcher had no icons: `pressKey: Home`, `back` and
+  `assertNotVisible` work there, and tapping the app's icon does not. The same holds once the app's last activity has
+  finished, but a process that `launchApp` or `openLink` started stays until the next stop, as on a device. After a
+  crash, or when the app ends its own process (`System.exit`, a restart), these steps fail until the next `launchApp` or
+  `openLink`.
 - `clearState` or `launchApp` with `clearState: true` also clears the package's private data and its external
   data and media folders. Shared files and device settings survive within the run.
 - The runner supports one app. It starts the app once to set up the driver. A restart also starts a new copy of
-  the driver, which can take several seconds. Cross-app flows and parallel shards are outside this mode.
+  the driver, which can take several seconds. `setLocation` does not work. Run one `apksim maestro` at a time: Maestro
+  uses a fixed port. If Maestro says that the device "is not connected", look for an `offline` entry in `adb devices`
+  and `adb disconnect` it. Cross-app flows and parallel shards are outside this mode.
 
 For a running instance with `--adb 5600`, use `adb connect localhost:5600` and
 `maestro --device localhost:5600 test flow.yaml`. This simpler mode supports taps and visibility assertions.

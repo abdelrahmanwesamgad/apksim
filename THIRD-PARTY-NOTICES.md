@@ -19,7 +19,7 @@ good-faith summary, not legal advice.
 | [AndroidX Test](https://developer.android.com/jetpack/androidx/releases/test) (`monitor`, `espresso-idling-resource`) | Instrumentation tests | Apache 2.0 |
 | [SnakeYAML](https://bitbucket.org/snakeyaml/snakeyaml), `sqlite4java`, `javax.inject`, `javax.annotation-api`, `jspecify`, `auto-value-annotations`, `test-parameter-injector` | Robolectric dependencies | Apache 2.0 (`javax.annotation-api`: CDDL 1.1 + GPLv2 with Classpath Exception) |
 | [Eclipse Temurin](https://adoptium.net/) JDK 24 (jlinked into release tarballs as `work/jre`) | Java runtime | GPLv2 with Classpath Exception |
-| [ANGLE](https://chromium.googlesource.com/angle/angle) (from `work/runtime/gles` or the Android SDK emulator) | Offscreen GLES in test runs | BSD 3-Clause |
+| [ANGLE](https://chromium.googlesource.com/angle/angle) (not shipped: fetched from Google by `apksim gles install`, once its user has accepted the licences, or taken from the Android SDK's emulator) | OpenGL ES on a Mac: Flutter apps, native code, test runs | BSD 3-Clause |
 | [OpenH264](https://github.com/cisco/openh264) (Linux image, loaded at run time from the distribution's package) | H.264 encoding for `apksim serve` and MediaCodec's encoder | BSD 2-Clause (Cisco's binary distribution has its own terms) |
 | [libvpx](https://chromium.googlesource.com/webm/libvpx/) (Linux image, loaded at run time from the distribution's package) | VP9 encoding for `apksim serve` | BSD 3-Clause |
 | [Opus](https://opus-codec.org/) `libopus` (Linux image, loaded at run time from the distribution's package; macOS uses AudioToolbox's own) | Opus encoding of the app's sound for `apksim serve` tabs that ask for it, and MediaCodec's Opus decoder | BSD 3-Clause |
@@ -37,6 +37,10 @@ Running an APK does not change the APK's own license, and apksim's license does 
 
 `native/expatparser.c` (`libexpatparser`) is a C port of Android's `org_apache_harmony_xml_ExpatParser.cpp` (Copyright 2008
 The Android Open Source Project, Apache 2.0, the same text as [LICENSE](LICENSE)). Its header says what was changed.
+
+`native/bionic_fts.c` (part of `libelfloader`) is adapted from Android's `libc/bionic/fts.c` and `fts.h`, which are OpenBSD's
+(Copyright 1989, 1990, 1993, 1994 The Regents of the University of California, BSD 3-Clause). Its header has the license, and
+says what was changed; the notice is below for copies without the source.
 
 ## Expat
 
@@ -62,6 +66,37 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## fts (OpenBSD, through Android's C library)
+
+```
+Copyright (c) 1989, 1990, 1993, 1994
+	The Regents of the University of California.  All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+3. Neither the name of the University nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE REGENTS AND CONTRIBUTORS ``AS IS'' AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE REGENTS OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGE.
 ```
 
 ## Robolectric

@@ -68,8 +68,8 @@ typedef struct Module {
   char refused_names[200];
   char **missing_seen;  // every distinct name, to count each once
   int missing_cap;
-  // JNI_OnLoad has run: at the app's first System.load/loadLibrary of this library, as ART runs it, whether or not
-  // the library was already in the process as another's DT_NEEDED (the linker never runs it).
+  // JNI_OnLoad, its own or the first one among its DT_NEEDEDs, has run: at the app's first System.load/loadLibrary of
+  // this library, as ART runs it, whether or not it was already in the process as another's DT_NEEDED (the linker never runs it).
   int jni_onload_done;
 } Module;
 
@@ -103,7 +103,8 @@ void *tls_descriptor(Module *m, uint64_t offset);
 uint64_t elf_stack_guard(void);
 uintptr_t raw_thread_pointer(void);
 int raw_ready(void);
-void raw_count(const uint8_t *code, size_t size, int *calls, int *reads);
+void raw_count(const uint8_t *code, size_t size, int *calls, int *reads, int *cache_types);
+void raw_patch_cache_type(uint8_t *code, size_t size);  // macOS
 size_t raw_thunks_size(int calls, int reads);
 int raw_patch(uint8_t *code, size_t size, uint32_t **thunks);
 #endif
@@ -114,11 +115,13 @@ int elf_system_lib(const char *basename);
 
 // bionic.c: the Android C library as seen by loaded code.
 void *bionic_lookup(const char *name);
+long bionic_gettid(void);              // the thread's number as Java and /proc have it (macOS)
 // bionic_common.c: what both hosts' shims share.
 void *missing_stub(const char *name);
 void *gles_symbol(const char *name);   // a GL or EGL function by name (dlsym, eglGetProcAddress), or NULL
 void *common_lookup(const char *name);
 void bionic_set_errno(int host);       // errno, and the copy Android code reads (macOS)
+int bionic_log(int priority, const char *tag, const char *message);  // a line of Android's log: stderr and logcat; 1
 int bionic_keeps_output(int oldfd, int newfd);  // dup2 over 1 or 2, which are apksim's here
 void *wchar_lookup(const char *name);  // bionic_wchar.c
 void *signals_lookup(const char *name);  // bionic_signals.c, as are these: for pthread_create, whose thread has its maker's mask
@@ -128,6 +131,7 @@ void signals_begin(void *state);         // on the thread
 int signal_syscall(long n, long a, long b, long c, long d, long *answer);  // 1: one of its system calls; minus the host's errno
 locale_t bionic_locale(void);          // Android's: Unicode characters, all else as in "C"
 void *libc_lookup(const char *name);   // bionic_libc.c
+void *fts_lookup(const char *name);    // bionic_fts.c
 extern char bionic_sF[];               // bionic's __sF, and the host's FILE for a place in it
 FILE *bionic_file(FILE *f);
 // Takes every import and dlsym the shim has no function for from the host's libraries again, whatever the census says.
@@ -152,7 +156,8 @@ static inline int bionic_errno_to_android(int host) { return host; }
 void crash_note_missing(const Module *m, const char *name);  // the library's unimplemented imports, at its load
 void crash_note_called(const char *name);                    // native code called one of them
 void crash_note_engine_install(void);                        // and, for an app that ends before it has drawn,
-void crash_note_engine(void);                                // the line that names the other engine
+void crash_note_engine(void);                                // the line that names the other engine,
+void crash_note_gles(const char *problem);                   // or, once this was called, `apksim gles install`
 void crash_notes_install(void);                              // macOS: say why a library's own system call ended the process
 
 // jnigraphics.c: libjnigraphics (AndroidBitmap_*), through dev.apksim.NativeBitmaps. Init takes a JNIEnv *.
@@ -172,6 +177,7 @@ void *gles_target(const char *name, GlesCall *call);
 int gles_enter(const GlesCall *call, uint64_t *x, const uint64_t *stack, uint64_t *out);
 void gles_lock(void);  // for native code: one call at a time goes into the library, Java's too. Never held over a call of JNI
 void gles_unlock(void);
+void *gles_library_function(const char *name);  // the library's own function; what a call goes to may be externaltex.c's or msaaresolve.c's
 int gles_has(const char *name);  // whether the real GLES has this function: the one Java loaded, or the one nativegl.c would (NULL: whether there is one)
 typedef const unsigned char *(*GlesString)(unsigned);
 typedef void *(*GlesProc)(const char *);
@@ -182,6 +188,36 @@ int gles_current(void);                   // whether it has
 unsigned gles_initialize(void *fn, void *display, int *major, int *minor);
 unsigned gles_terminate(void *fn, void *display, int *ended);
 int gles_stand_in(void);                  // whether it has none, but a context of Java's EGL stand-in instead
+// hwbuffer.c: libandroid's AHardwareBuffer_*, through dev.apksim.video.GraphicFrame. Init takes a JNIEnv *. The pixels
+// stay as they are until hwbuffer_pixels_done, which goes with a hwbuffer_pixels that returned 1.
+typedef struct HwBuffer HwBuffer;  // AHardwareBuffer
+typedef struct { const void *pixels; int width, height, format, bgra; } HwPixels;
+void hwbuffer_init(void *env);
+void *hwbuffer_lookup(const char *name);
+void hwbuffer_acquire(HwBuffer *b);
+void hwbuffer_release(HwBuffer *b);
+int hwbuffer_pixels(HwBuffer *b, HwPixels *out);
+void hwbuffer_pixels_done(HwBuffer *b);
+// externaltex.c (macOS on arm64): GL_TEXTURE_EXTERNAL_OES and EGLImages of AHardwareBuffers, on ANGLE. function: what
+// takes the place of the library's of that name, called with gles_lock held, or NULL. egl: the same of EGL, called
+// without it. string: a glGetString answer with what this adds. context: a new context, given back, and the one it
+// shares with; with gles_lock held.
+void *externaltex_function(const char *name);
+void *externaltex_egl(const char *name);
+const unsigned char *externaltex_string(unsigned name, const unsigned char *s);
+#if defined(__APPLE__) && defined(__aarch64__)
+void *externaltex_context(void *egl, void *share);
+void *externaltex_display_end(void);     // the display ends, and its contexts with it: under gles_lock. What it returns is for
+void externaltex_images_free(void *all);  // this, which calls Java: not under it
+#else
+static inline void *externaltex_context(void *egl, void *share) { (void)share; return egl; }
+static inline void *externaltex_display_end(void) { return NULL; }
+static inline void externaltex_images_free(void *all) { (void)all; }
+#endif
+// msaaresolve.c (macOS on arm64): what takes the place of the library's function of that name, or NULL. It works around what
+// the emulator's ANGLE does to multisampled and invalidated framebuffers. Any thread may ask, without gles_lock: it only
+// writes the same pointers each time. The function it gives is called with the lock held, as the library's is.
+void *msaaresolve_function(const char *name);
 // assets.c: libandroid's AAssetManager_*, AAsset_*, AAssetDir_*, through dev.apksim.NativeAssets. Init takes a JNIEnv *.
 void assets_init(void *env);
 void *assets_lookup(const char *name);
@@ -194,8 +230,9 @@ void *nativegl_lookup(const char *name);
 int nativegl_available(void);              // whether there is such a library on this machine; loads nothing
 int nativegl_binds(const char *name);      // whether an import of this gl* or egl* name is that library's
 int nativegl_load(void);                   // loads it, once; 0 if there is none or it cannot be
-const char *nativegl_problem(void);        // why it could not
+const char *nativegl_problem(void);        // why not, for the end of "NAME draws with OpenGL ES"
 int nativegl_current(void);                // whether native code has a context of it current on this thread
+void nativegl_error(int error);            // what the next eglGetError on this thread says; 0: what the library does
 void *nativegl_surfaces_end(void);         // the display ends: takes every window surface off the list, for
 void nativegl_surfaces_free(void *all);    // this, which calls Java: not under gles_lock
 #else
@@ -203,6 +240,7 @@ static inline void nativegl_init(void *env) { (void)env; }
 static inline int nativegl_available(void) { return 0; }
 static inline int nativegl_binds(const char *name) { (void)name; return 0; }
 static inline int nativegl_load(void) { return 0; }
+static inline const char *nativegl_problem(void) { return ""; }  // no `apksim gles` there
 static inline int nativegl_current(void) { return 0; }
 static inline void *nativegl_surfaces_end(void) { return NULL; }
 static inline void nativegl_surfaces_free(void *all) { (void)all; }

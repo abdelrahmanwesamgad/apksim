@@ -485,7 +485,7 @@ final class FlightRecorder {
   private static final Set<String> COMMANDS = Set.of("appearance", "locale", "fontscale", "device", "skin", "size", "fold", "window",
       "rotate", "animscale", "memory", "home", "resume", "lock", "unlock", "open", "push", "permission", "location",
       "biometrics", "recreate", "process-death", "keyboard", "clock", "timezone", "bluetooth", "notifications", "jobs",
-      "pick", "clipboard", "paste", "bars", "thermal", "restart", "network", "ambient", "camera", "sensor", "health", "screenreader");
+      "pick", "clipboard", "paste", "bars", "thermal", "restart", "network", "ambient", "camera", "sensor", "health", "screenreader", "tile");
 
   /** A control command (or menu item) about to run (main thread): kept if a replay must repeat it. */
   static void commandRan(String[] a) {
@@ -493,6 +493,7 @@ final class FlightRecorder {
     if (a[0].equals("network") && (a.length == 1 || a[1].equals("status") || a[1].equals("unmatched") || a[1].equals("save")
         || a[1].equals("failures"))) return;
     if (a[0].equals("sensor") && (a.length == 1 || a[1].equals("list"))) return;  // the status query
+    if (a[0].equals("tile") && (a.length == 1 || a[1].equals("status") || a[1].equals("list"))) return;  // queries
     if (a[0].equals("ambient") && a.length == 1) return;  // the status query
     if ((a[0].equals("jobs") || a[0].equals("notifications")) && a.length == 1) return;  // listings
     // The system shell's: hearing of changes and reading them change nothing the app sees.
@@ -563,6 +564,8 @@ final class FlightRecorder {
         if (!pw && !(f instanceof TextView)) {
           android.view.inputmethod.EditorInfo info = ShadowSimInputMethodManager.editorInfo(f);
           pw = info != null && (password(info.inputType) || LateTrees.drawsItsOwn(f) && passwordBit(info.inputType));
+          // A page's inputmode is what an input method hears of, not that it is a password.
+          if (!pw && f instanceof android.webkit.WebView) pw = dev.apksim.webview.Mac.passwordFocused(f, unknown);
         }
       }
     } catch (RuntimeException e) {

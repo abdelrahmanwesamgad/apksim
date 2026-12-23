@@ -23,8 +23,8 @@ window's tree as UiAutomation reads it here (`--windows`: every window it report
 Compose nodes and testTagsAsResourceId ids show; default
 /sdcard/window_dump.xml, `/dev/tty` prints it, so `adb exec-out uiautomator dump /dev/tty`; `--compressed` drops views
 not important for accessibility, lifting their children; it waits up to 1 s for the main thread to go idle first),
-`adb shell am start -a android.intent.action.VIEW -d apksim://composeapp/trips` (= `open URL`; with `-p PKG`, `-c` or extras `AdbShell.start` resolves the intent as given, so `-c android.intent.category.BROWSABLE` finds only BROWSABLE filters. `resolveActivity(intent, 0)` there also takes a filter without DEFAULT, which a device refuses), `am start [-W] -n
-PKG/.Act` (an already running activity is brought to the front, not stacked; `-W` returns once the launched activity is resumed and has drawn two frames, 3 s at most, as a device's waits
+`adb shell am start -a android.intent.action.VIEW -d apksim://composeapp/trips` (= `open URL`; with `-p PKG`, `-c` or extras `AdbShell.start` resolves the intent as given, so `-c android.intent.category.BROWSABLE` finds only BROWSABLE filters. `resolveActivity(intent, 0)` there also takes a filter without DEFAULT, which a device refuses. A package or component as the last argument brings MAIN and LAUNCHER only when no `-a` names an action, as on a device: `am start -a VIEW -d URI PKG` is a link), `am start [-W] -n
+PKG/.Act` (the activity on top is brought to the front, not stacked, and so is a task that was started with the same intent, host.md; both print the "brought to the front" warning, where a device whose app is in front already words it "intent has been delivered to currently running top-most instance"; `-W` returns once the launched activity is resumed and has drawn two frames, 3 s at most, as a device's waits
 for its first frame; a redirecting activity makes it wait the full 3 s), `am broadcast|startservice`, `monkey -p
 PKG 1`, `pm list packages|features|instrumentation`, `pm path|grant|revoke`, `wm size|density`, `settings get|put
 global|system|secure` (`animator_duration_scale` = `animscale`, `font_scale` = `fontscale`, global `bluetooth_on` =
@@ -50,6 +50,12 @@ than `activities` and `top`. `scripts/adb-check.py` checks the deep links above,
 `adb logcat` reads `AdbLog`: ShadowLog.stream is replaced by a
 tee that timestamps lines into a 20k-line ring and still passes them on (`logcat on` keeps working; a watcher puts the
 tee back when the stream is reassigned); supports `-d -c -t N|TIME -T N|TIME -s -e`, `TAG:LEVEL` and `*:S`.
+Native code's lines (`__android_log_*`, `syslog`, a fatal assert) are in it too, in order with Java's and with their own time and
+thread (its number as Java's lines have it, so the main thread's is the PID, but in the Linux image): `bionic_log` (`native/bionic_common.c`) prints each as before (`L/tag: message` on stderr) and queues it in C, at most
+256 KB (the oldest lines go first), as the writing thread may be unknown to the JVM; `AdbLog` takes the queue before each read or line
+of its own, and a thread waiting in `nativeAwaitLog` does while nobody reads. A message of several lines is one entry a line, as logcat prints it. `flutter attach` and
+`flutter run` find the Dart VM's address in the line `I/flutter: The Dart VM service is listening on ...`, which the engine writes from C. `NativeLogTest`. (Java's own lines are kept from the
+first `logcat` on; the native queue holds what came before it.)
 Formats (issue 880, `LogcatFormat`): `-v brief|process|tag|thread|raw|time|threadtime|long` with `epoch`, `usec`, `nsec`,
 `uid`, `year`, `zone` and a zone's name, worded as AOSP's logprint.cpp (`epoch` right-aligned in 19 columns, `%19lld`;
 `uid` as getpwuid names it, `u0_a1`, when that fits 5 columns, else the number, then `:` before the pid, a space in
@@ -112,7 +118,7 @@ one it runs (a split for another ABI, which the launch left out, included), rest
 its splits (below; with `-p PKG` the given splits replace or join the installed ones), and refuses another app's splits
 with the reason (`Packages.install`; `split-fixture-check.sh`).
 Not supported: other apps beside the running one, an instrumentation with splits, `am force-stop`
-(it is this process; `adb shell apksim quit`), `jdwp`, interactive shell_v2 and separate stderr and
+(it is this process; `adb shell apksim quit`; the next install acts on it, below), `jdwp`, interactive shell_v2 and separate stderr and
 logcat's `--proto`. Bound to loopback, or to the `--control-bind` address (containers). The adb server only discovers emulator ports at its own start, so use `adb connect`, not port 5555, or `--adb emulator`, which tells the server (below).
 
 **Installing another build of the running app** (`adb install -r`, its streamed form, `install-multiple`, `pm install`,
@@ -131,6 +137,15 @@ another build too, though its key can be the same.
   An unsigned build updates an unsigned one, since apksim runs those. Refused for apksim's own reasons, with the reason: a test run, a serve
   or beam session, `--no-relaunch-on-exit`, a replay, a network or profile recording, a `--screenshot` launch, a shell that is not adb's,
   and a build with no launcher activity.
+- After `am force-stop PKG` (`Updates.stopAsked`) the next install restarts the instance for the build it runs too, and without an activity (`stopped=1` in the state, `Restarts.stopped`): Application.onCreate and
+  `MY_PACKAGE_REPLACED` only, a build with no launcher activity too, then nothing until something starts one. From its
+  first activity on it ends as any launch does. `flutter run` needs both: it stops, installs, then starts with extras of
+  its own (`route`, `enable-dart-profiling`), which a second start of a running engine ignores. It also stops the app as
+  it quits (`q`), and here the app stays on screen: any start (`am start`, `monkey`, `open`, `restart`, a service, an
+  instrumentation) and any input end the request, so a later install of the same build is the no-op it was. A launch
+  that cannot restart (the list above) never takes it (`Updates.startsOver`). A build with no launcher activity comes
+  back with none after a restart of its own, too.
+  A plain install starts the launcher activity, which a device does not do, so that the window shows the new build.
 - Kept: the data slot, runtime permissions (`-g` grants all), `firstInstallTime`, the instrumentations installed beside
   the app, `/data/local/tmp` (moved to `ID/tmp` before the old process ends: a booting standby sweeps a dead one's scratch folder), the ports. The app gets `MY_PACKAGE_REPLACED` before its first activity. `--data-file` is not written again.
 - The adb connections go on in the new process (`AdbServer.handOver`, `adopt`), so the serial never goes offline and
@@ -298,6 +313,43 @@ pm clear. Stop waits for exit before deleting anything. Clear removes only this 
 and public files. The package queries and sync RECV of the APK that Maestro issues before launching work while
 stopped. The next launch installs the driver's pair again from the CLI jar. InstallState applies the saved
 `pm grant` and `pm revoke` choices for requested runtime permissions before onCreate (`apksim.maestroPermissions`).
+**A link after `stopApp`** (issue 1240): with no worker, a shell line that is an `am start` or `monkey` starts one
+(`Device.start(line)`): `--no-activity`, then the line as the CLI sent it through the worker's own shell, before the
+driver is installed. So AdbShell parses and resolves it as for a running app, and the first activity of the new process
+is the one it names, with its intent. A launch option for a first intent was not needed: `--activity` takes no data, and
+`restart URL` keeps the process. When am refuses the line (status 1), the worker ends again and the CLI gets am's words
+and status; 2.2.0 ignores a shell line's status, so every later call that needs the app, from the driver or a shell
+line, fails with the same words. The app's Application.onCreate did run then, where a device starts no process. Started
+this way the process stays after Back from its last activity, as on a device (`Host.run`). Once the flow stopped the
+app, or its last activity finished, `input keyevent` 3 and 4 (Home, Back) do nothing, and `viewHierarchy`, `deviceInfo`
+and `isWindowUpdating` are answered for an empty screen, which stands for the launcher (no icon on it to tap). After any
+other end they are not: every call says "App stopped", so `assertNotVisible` cannot pass on a dead app. Exit status 0
+does not tell the two apart: a crash handler of the app's own, or a restart (which `--no-relaunch-on-exit` does not
+carry out), can end in `System.exit(0)`. So maestro.py passes the worker's stderr on through a pipe and looks for Exits'
+line, `[apksim] exit 0: the last activity, ...`. An app's "quit" button that calls `System.exit(0)` therefore counts as
+stopped, not left. `scripts/maestro-link-check.py` (quick check, against a stand-in worker); the real thing by hand with
+`scripts/maestro-link.yaml`, run with 2.2.0 and 2.13.0 on a Mac. Not done:
+`am start -S` does not stop the app; a plain `--adb` device still ends with its app.
+**One launcher activity after `launchApp`.** The driver calls `startActivity` with `getLaunchIntentForPackage` and the
+arguments as extras. The process used to start the launcher activity itself, so this made a second one, and Back showed
+the same screen again. Now the process `launchApp` starts has no activity (`--no-activity`), and the driver's is the
+first, with the arguments. Such a process also stays after its last activity has finished, as one a link started does,
+so a `launchApp` with `stopApp: false` then makes a new activity in it, with the app's statics as they were. There
+`input keyevent` 3 (Home) is answered as done; `AdbShell.key` failed with "no activity", which 2.2.0 ignores. While the
+app is on screen, `Host.deliverToRunning` only brings its task to the front (`AppTasks.bringsToFront`, host.md), and the
+arguments are lost, as on a device. Two cases need maestro.py. The run starts one process at the launcher activity
+before the flow, for a flow with no `launchApp`; while the flow has done nothing in it (`Device.untouched`: the driver's
+reads and `addMedia`, whose file stays on /sdcard, do not count), a `launchApp` with arguments starts the app anew,
+since a device would start it there. And a start by the driver leaves the app behind the home screen when it makes a new
+activity, or a `singleTask` one or a `singleTop` one on top takes it, so maestro.py sends `apksim resume` first (`am start` does the same). Checks:
+`maestro-link-check.py`, `adb-check.py` (`activity_flags`), `crossapp-check.py` (Home and Back with no activity), and by
+hand `scripts/maestro-launch.yaml`, run with 2.2.0 on a Mac. Run one flow at a time: the CLI uses port 7001 of the Mac,
+and two started in the same second share a log folder, which the first to end deletes. An offline entry in `adb devices`
+(an instance that ended while connected) makes 2.2.0 say "Device localhost:PORT was requested, but it is not connected":
+`adb disconnect` it. The device's side is read from AOSP 16's source, not run on an emulator. Not done: on a plain
+`--adb` device `launchApp` after Home stays behind the home screen in those cases; the first `openLink` of a flow
+with no stop before it opens over the launcher activity; `setLocation` fails (2.2.0 grants the driver's package its
+location permission with `pm grant`, which knows only the app).
 **Typing** (issue 1129): `inputText` and `eraseText` inject a key press per character through UiAutomation, 2.2.0 by
 `UiDevice.pressKeyCode`, 2.13.0 by reflection on the three-argument `injectInputEvent`, whose answer it ignores. Upper
 case is the letter with META_SHIFT_ON, `!` and its like the key with META_SHIFT_LEFT_ON alone, `+` is NUMPAD_ADD.

@@ -64,11 +64,12 @@ command or issue number, `grep -rn NAME docs/internals docs`.
 - `robolectric-overrides.md`: apksim's copies of Robolectric classes, direct call sites, the gap tripwire (`Gaps`).
 - `rendering.md`: `HwRenderer`, AGSL on Metal, `GpuBitmaps`, "GLES". `hwui-gpu-spike.md`: the HWUI-on-GPU go/no-go.
 - `media.md`: "Video", audio, "Camera", "Per-instance costs", `Autofill`.
+- `webview.md`: WebView pages on the Mac's WKWebView (`webview/`, `webview.m`): how they stay off the network, what is not done.
 - `network.md`: "Network": the tap, record, replay, conditions, connectivity.
 - `storage-and-device.md`: data slots, /sdcard, Settings, `DevicePaths`, `SysFiles`.
 - `adb.md`: "adb device". `serve-and-beam.md`: "apksim serve", `apksim beam`, "MCP server".
 - `recording.md`: the flight recorder, `apksim replay`, journeys, `--coverage`, `--record-profile`.
-- `health-services.md`: Wear OS Health Services.
+- `health-services.md`: Wear OS Health Services. `wear-tiles.md`: the `tile` command, the tile host APK.
 - `fold-and-skins.md`: folding devices, skins. `external-binders.md`: `ExternalBinders`.
 - `external-service-trace-note.md`: the Google Play services pilots (`WearablePilot`, `FusedLocationPilot`).
 - `native.md`: the ELF loader and the bionic shim.

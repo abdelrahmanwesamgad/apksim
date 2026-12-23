@@ -719,6 +719,15 @@ final class DeviceControls {
         });
         return told[0] ? "ok" : "ok (no activity has ambient mode enabled)";
       }
+      case "tile" -> {
+        // tile [status | list | show COMPONENT | refresh | remove]: a Wear OS tile of the app's, drawn as a watch draws it (WearTiles).
+        return WearTiles.command(app, intent -> {
+          if (hiddenBy != null) show();
+          ActivityController<? extends Activity> top = stack.peek();
+          if (top != null) top.get().startActivity(intent);
+          else app.startActivity(intent);
+        }, a);
+      }
       case "sensor" -> {
         // sensor [list|accel X Y Z|gyro X Y Z|tilt P R|shake|light LUX|proximity near|far|steps N|heart-rate BPM|NAME off|on]: Sensors.
         // Events are posted to each listener's own looper, so a listener's exception is that looper's, not this command's.
@@ -1019,12 +1028,12 @@ final class DeviceControls {
   }
 
   /**
-   * The app brought its own task to the front (AppTasks). Under `apksim os` it is the shell that says which app is in
-   * front, and it is not told (docs/multi-app.md).
+   * The app's own task was brought to the front (AppTasks: AppTask.moveToFront, or the intent it was launched with).
+   * Under `apksim os` it is the shell that says which app is in front, and it is not told (docs/multi-app.md).
    */
   void taskToFront() {
     if (!"home".equals(hiddenBy)) return;
-    if (SystemLink.linked()) System.err.println("[apksim] AppTask.moveToFront: not done under apksim os");
+    if (SystemLink.linked()) System.err.println("[apksim] bringing the app's own task to the front: not done under apksim os");
     else show();
   }
 
@@ -1306,6 +1315,21 @@ final class DeviceControls {
   }
 
   /**
+   * After setQualifiers gave the display its size: how far a folding or square one is turned, which Robolectric gets
+   * wrong. It counts any display not taller than wide as ROTATION_90. On the Galaxy Z TriFold's inner one that turned the
+   * skin's cutout half a turn (SkinShape reads the framework's rotation), and on a watch androidx.wear.input put the
+   * buttons a quarter turn away. {@code turned} is what `rotate` has asked for since the device was chosen, 0 at a start.
+   */
+  static void naturalRotation(Application app, int turned) {
+    android.util.DisplayMetrics m = app.getResources().getDisplayMetrics();
+    if (Fold.spec(Device.current()) != null || m.widthPixels == m.heightPixels) setRotation(app, turned);
+  }
+
+  private static void setRotation(Application app, int rotation) {
+    org.robolectric.Shadows.shadowOf(app.getSystemService(android.view.WindowManager.class).getDefaultDisplay()).setRotation(rotation);
+  }
+
+  /**
    * A new display: another device (kind, density, system bars), or the same one at another size. The qualifiers
    * are rewritten whole (Device.withQualifiers), the renderer and window take the new size, and activities get the
    * configuration change, as on a resizable emulator or a device in a freeform window.
@@ -1326,11 +1350,13 @@ final class DeviceControls {
     float fontScale = app.getResources().getConfiguration().fontScale;
     RuntimeEnvironment.setQualifiers(now.withQualifiers(RuntimeEnvironment.getQualifiers()));
     if (fontScale != 1f) RuntimeEnvironment.setFontScale(fontScale);  // not a qualifier: a full string resets it
+    Device.setCurrent(now);
     if (newDevice) {
       rotation = 0;
-      org.robolectric.Shadows.shadowOf(app.getSystemService(android.view.WindowManager.class).getDefaultDisplay()).setRotation(0);
+      setRotation(app, 0);
+    } else {
+      naturalRotation(app, rotation);
     }
-    Device.setCurrent(now);
     String skinOff = "";
     dev.apksim.skin.Skin skin = Skinning.current();
     if (skin != null && !Skinning.fits(skin, now, now.widthPx(), now.heightPx())) {

@@ -54,6 +54,8 @@ same names, with each phone's punch-hole camera reported to the app as its displ
 **Watches** (`watch`, `watch-small`, `watch-large`):
 
 - **What the app sees:** `isScreenRound`, watch UI mode and `android.hardware.type.watch`.
+    `WearableButtons` (Wear Input) reports two buttons on every watch: `STEM_PRIMARY`, the crown, at three o'clock, and
+    `STEM_1` at four.
 - **Input:** the wheel is the crown (rotary input; `rotary N`), and `key STEM_1`, `STEM_2` and `STEM_PRIMARY` are
     the buttons. Positive `rotary N` scrolls down, negative scrolls up. Apps can query the crown through
     `InputDevice` and read its `AXIS_SCROLL` range. Use `rotary 1 4 30` for four turns at least 30 ms apart
@@ -61,6 +63,7 @@ same names, with each phone's punch-hole camera reported to the app as its displ
 - **Ambient mode:** `ambient on|off` (`ambient on burnin lowbit` for a display that asks for burn-in protection or low-bit drawing) enters it through a stand-in `com.google.android.wearable` library and Wear Compose's `rememberAmbientModeManager()`.
 - **Health Services:** `MeasureClient` works, and measures the heart rate that `sensor heart-rate 72` sets
     (`off`: no reading). `ExerciseClient` and `PassiveMonitoringClient` are not there yet.
+- **Tiles** (from a source checkout, after `scripts/build-tile-host.sh`): `tile list` names the app's tiles and `tile show COMPONENT` draws one as a watch does. Taps, screenshots and `nodes` work on it, and an activity it opens goes above it. `tile` says whether it is shown or why not, `tile refresh` asks for it again, `tile remove` takes it away as the user can. Start with `--no-activity` to run the tile alone.
 - **Shape:** On round watches, `shot watch.png` and first-frame `--shot watch.png` save a PNG with transparent
     corners, using the same circle as `serve`. Use `shot --raw watch.png` to keep the full rectangular frame
     for existing screenshot baselines. The Mac window stays square.
@@ -81,14 +84,17 @@ apksim compat --json app.apk
 The report lists the package, SDK levels, available native ABIs and the host ABI inferred from Python.
 Read each finding as a prediction for the path that uses that feature.
 
-- **Supported** means that particular check passed. For example, the APK has libraries for this CPU.
+- **Supported** means that particular check passed. For example, the APK has libraries for this CPU. For Flutter and
+  other native code that draws with OpenGL ES, the report on a Mac says which library this Mac has for it (`glesLibrary` in the JSON).
 - **Partial** covers simulated hardware and limits such as network traffic the recorder cannot see. Camera,
   BLE and biometrics findings include the relevant controls. Cronet and Ktor CIO bypass the network tap.
   Bundled SQLite bypasses framework SQL recording. A Play Services or WebView reference may come from
   unused library code. An unresolved function import can let the library load but fail when called. An
   enabled activity that is, or extends, `android.app.NativeActivity` that is not the launcher (nor the
-  target of an enabled alias) cannot start.
-- **Likely blocker** covers a missing ABI, a required native library absent for this ABI, an incomplete split
+  target of an enabled alias) cannot start. A library that uses Vulkan, which apksim does not have, is named:
+  apps that fall back to OpenGL ES or the CPU run.
+- **Likely blocker** covers a Flutter app on a Mac without that library ([`apksim gles install`](installation.md#flutter-apps-on-a-mac)
+  gets it), a missing ABI, a required native library absent for this ABI, an incomplete split
   set, or an enabled launcher activity (or enabled alias targeting one) that is, or extends,
   `android.app.NativeActivity` (apksim does not implement its native loader). Components explicitly
   disabled with `android:enabled="false"` (or under a disabled application) are ignored. On Mac, if
@@ -114,8 +120,8 @@ or usage exits 2. The separate `compat` control command reports compatibility ga
 APKMirror `.apkm` (not an encrypted one) or a folder of APKs (a base and its splits). The base and its language,
 density, ABI and feature splits run as one app: each split's resources, the ABI split's native libraries and the
 feature splits' code. Splits for another ABI are left out, and every language and density split is kept, so changing
-the locale or the device finds their resources. `adb install-multiple` of the same set is accepted ([adb
-device](adb-device.md)).
+the locale or the device finds their resources. `adb install-multiple` of the same set succeeds without restarting the
+app, and another build of the app or another set of its splits restarts it with those ([adb device](adb-device.md)).
 
 ```bash
 apksim app.apks                # bundletool build-apks --bundle=app.aab --output=app.apks

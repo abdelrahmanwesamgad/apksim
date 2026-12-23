@@ -37,7 +37,8 @@ class NativeLoaderTest {
   @get:Rule val timeout: Timeout = Timeout.seconds(60)
 
   // A library loaded first as another's dependency, then by the app: ART runs its JNI_OnLoad then (fbjni under React
-  // Native's SoLoader registers its natives there). apksim ran it only for a library not loaded before.
+  // Native's SoLoader registers its natives there). apksim ran it only for a library not loaded before. The parent has its
+  // own JNI_OnLoad, so nothing but the child's load can register childValue.
   @Test fun jniOnLoadRunsForALibraryFirstLoadedAsADependency() {
     OnLoadFixture.loadParentThenChild()
     assertEquals(false, OnLoadFixture.probeInitialized)
@@ -45,9 +46,22 @@ class NativeLoaderTest {
     assertEquals(43, OnLoadFixture.parentValue())
   }
 
+  // A library without a JNI_OnLoad gets the first one of those it needs, breadth first: ART asks bionic's dlsym, which
+  // looks through them all (issue 1135: a Swift app's own library has none, and Skip's bridge under it does). It runs once
+  // for each library that Java loads, so again when the one that has it, or another that needs it, is loaded too.
+  @Test fun jniOnLoadOfADependencyRunsForALibraryWithout() {
+    assertEquals("has its own", listOf("own"), OnLoadDepsFixture.load("own"))
+    assertEquals("needs mid, which needs deep, and near", listOf("near"), OnLoadDepsFixture.load("root"))
+    assertEquals("loaded before", emptyList<String>(), OnLoadDepsFixture.load("root"))
+    assertEquals("needs deep", listOf("deep"), OnLoadDepsFixture.load("mid"))
+    assertEquals("first load from Java", listOf("near"), OnLoadDepsFixture.load("near"))
+    assertEquals("first load from Java", listOf("deep"), OnLoadDepsFixture.load("deep"))
+    for (name in listOf("own", "mid", "near", "deep")) assertEquals(emptyList<String>(), OnLoadDepsFixture.load(name))
+  }
+
   // Exported Java_* functions in direct and transitive DT_NEEDED dependencies are bound when their dependent library is
   // loaded (matching ART's FindNativeMethod -> bionic dlsym(handle)), with the loaded library taking precedence over its
-  // dependencies and without running a dependency's JNI_OnLoad prematurely.
+  // dependencies. The child's JNI_OnLoad runs too, as the parent has none.
   @Test fun javaSymbolsInDtNeededDependenciesAreBound() {
     DepJavaFixture.loadParentOnly()
     // Load an unrelated library afterwards exporting depjava_grand_helper (999) so dlsym(parent_handle, ...) can only
@@ -58,11 +72,12 @@ class NativeLoaderTest {
     assertEquals(30, DepJavaFixture.grandValue())
     assertEquals(1, DepJavaFixture.shadowedValue())
     assertEquals(30, DepJavaFixture.dlsymHandleDep())
-    assertEquals(false, DepJavaFixture.childOnLoadRan)
+    assertEquals(true, DepJavaFixture.childOnLoadRan)
   }
 
   // Loading a dependent library afterwards must not re-bind an already-loaded dependency's Java_* export over a
-  // function registered via RegisterNatives in that dependency's JNI_OnLoad.
+  // function registered via RegisterNatives in that dependency's JNI_OnLoad. The dependent library has its own JNI_OnLoad:
+  // else the dependency's would run again and register the function anew.
   @Test fun rebindingDependencyDoesNotOverwriteRegisterNatives() {
     DepJavaFixture.loadReg()
     assertEquals(200, DepJavaFixture.registeredOverride())
@@ -694,6 +709,12 @@ class NativeLoaderTest {
   // nftw's struct stat (macOS) and FTW_ numbers (glibc).
   @Test fun nftwAndFtwWalkAsAndroids() = assertEquals("ok", libc("walk"))
 
+  // <fts.h> (issue 1135): FTS, FTSENT and the stat in it have a layout of bionic's own.
+  @Test fun ftsWalksAsAndroids() = assertEquals("ok", libc("fts"))
+
+  // As Swift's Foundation lists the certificates: the entries are at the device's paths, and can be opened there.
+  @Test fun ftsListsAFolderOfTheDevice() = assertEquals("ok", libc("ftsDevice"))
+
   // android/sharedmem.h (issue 1173): made, mapped twice, protected and closed in native code.
   @Test fun sharedMemoryIsAndroids() = assertEquals("ok", libc("sharedMemory"))
 
@@ -850,6 +871,49 @@ class NativeLoaderTest {
     }
   }
 
+  // The NDK's AChoreographer, by dlsym as engines look for it: 20 frames in a row with increasing vsync times on
+  // CLOCK_MONOTONIC, a delayed callback, a vsync callback with its timeline, the refresh rate. On a native thread's
+  // looper, which no Java call was made on, and then on the main thread's and a HandlerThread's.
+  @Test fun aNativeThreadsChoreographerRunsFrameCallbacks() {
+    assertEquals("ok", LoaderFixture.check("choreographerThread"))
+    val displays = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.hardware.display.DisplayManager::class.java)
+    val hz = displays.getDisplay(android.view.Display.DEFAULT_DISPLAY).refreshRate
+    assertEquals("the refresh rate it was told", hz, 1_000_000f / LoaderFixture.check("choreographerPeriod").toInt(), 1f)
+  }
+
+  @Test fun theMainThreadsChoreographerRunsFrameCallbacks() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    choreographer { instrumentation.runOnMainSync(it) }
+  }
+
+  @Test fun aHandlerThreadsChoreographerRunsFrameCallbacks() {
+    val thread = android.os.HandlerThread("choreographer-fixture").apply { start() }
+    try {
+      choreographer { android.os.Handler(thread.looper).post(it) }
+    } finally {
+      thread.quitSafely()
+    }
+  }
+
+  private fun choreographer(run: (Runnable) -> Unit) {
+    fun there(name: String): String {
+      val latch = java.util.concurrent.CountDownLatch(1)
+      var r = ""
+      run { r = LoaderFixture.check(name); latch.countDown() }
+      assertTrue("$name never ran", latch.await(5, java.util.concurrent.TimeUnit.SECONDS))
+      return r
+    }
+    assertEquals("ok", there("choreographerStart"))
+    val end = System.nanoTime() + 10_000_000_000L
+    var result = LoaderFixture.check("choreographerResult")
+    while (result.startsWith("waiting") && System.nanoTime() < end) {
+      Thread.sleep(10)
+      result = LoaderFixture.check("choreographerResult")
+    }
+    assertEquals("ok", there("choreographerStop"))
+    assertEquals("ok", result)
+  }
+
   private fun awaitHits(want: String) {
     val end = System.nanoTime() + 5_000_000_000L
     var hits = LoaderFixture.check("looperJavaHits")
@@ -937,6 +1001,12 @@ class NativeLoaderTest {
     assertTrue(e.message, e.message.orEmpty().contains("lib/arm64-v8a/libpagefixtureskipped.so is skipped") ||
       e.message.orEmpty().contains("lib/x86_64/libpagefixtureskipped.so is skipped"))
   }
+
+  // libcodefixture.so: a library that writes code at run time asks the processor for its cache lines to flush them
+  // (compiler-rt's __clear_cache, in Dart's JIT and libffi). macOS ends the process at that instruction.
+  @Test fun theCacheLineSizesCanBeRead() = assertEquals("ok", CodeFixture.check("cacheType"))
+
+  @Test fun codeWrittenAgainRunsAsLastWritten() = assertEquals("ok", CodeFixture.check("rewrittenCode"))
 
   // librawfixture.so: what Go's runtime does without the C library (WireGuard, gomobile). Before, its first write to the
   // thread block faulted (one read-only page stood for every thread's), and its own `svc` ended the process with SIGSYS.

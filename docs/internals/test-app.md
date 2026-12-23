@@ -87,7 +87,7 @@ so a failure on a newer runtime is either the platform's change (look it up in t
 ## Test APKs
 - `testapks/composeapp/app/build/outputs/apk/debug/app-debug.apk`: the main regression app.
 - `apksim://nativegl` (`NativeSurfaceActivity`): views native code alone draws, a SurfaceView with a render thread's EGL frames and a TextureView with a software
-  buffer (`eglfixture.c`; native.md "Native EGL"). Run by `scripts/native-gl-check.py`; the label says why where there is no native EGL.
+  buffer (`eglfixture.c`; native.md "Native EGL"). `?draw=canvas` and `?draw=hardware`: the same pictures from `lockCanvas` and `lockHardwareCanvas` on the holder and the TextureView. `?draw=both`: native code and a Canvas draw each view in one turn, and the last one's picture stays. Run by `scripts/native-gl-check.py`; the label says why where there is no native EGL.
 - Its protocol and media screens, run by `scripts/media-protocols-check.py APK [--serial SERIAL] [--rules]` (by hand; not in CI
   yet: it needs a LAN address and the Mac's decoders): `apksim://grpc` (grpc-okhttp: unary, server and bidi streams, a
   failing status, a deadline, 300 KB; TLS and plain h2), `apksim://websocket` (OkHttp: text, binary, a burst, 200 KB,
@@ -132,7 +132,7 @@ so a failure on a newer runtime is either the platform's change (look it up in t
 - `testapks/gaps-fixture`: an app that declares what apksim ignores (other processes, an isolated service, a shared user
   id) and does one thing apksim lacks per `gapsfixture://NAME` link or `--feature gapsfixture.NAME`: `web-url`, `web-data`,
   `web-post`..., `sms`, `recorder`, `missing`, `crash` (a native crash after missing functions), `syscall` (its own `svc #1`, which the loader does not rewrite),
-  `abort` (a missing function, then `abort()`), `no-library` (an UnsatisfiedLinkError), `throw`, `processes`. `gaps-fixture-quiet.apk` is the same code with nothing declared. Built by its `build.sh`, the APKs
+  `abort` (a missing function, then `abort()`), `gles-crash` and `gles-abort` (a library that draws with OpenGL ES and ignores that EGL failed; `scripts/gles-check.py --launch`), `gles-lookup` (one that asks `dlsym` for EGL and aborts without), `no-library` (an UnsatisfiedLinkError), `throw`, `processes`. `gaps-fixture-quiet.apk` is the same code with nothing declared. Built by its `build.sh`, the APKs
   committed. `scripts/known-gaps-check.py` (robolectric-overrides.md "Known gaps").
 - `testapks/focus-fixture`: a grid of three rows of three focusable Views that log which one is focused or clicked; only
   `cell12` handles a key itself, the up arrow. Built by its `build.sh`, the APK committed. `scripts/focus-check.py` (control-commands.md, `touchmode`).
@@ -154,7 +154,11 @@ so a failure on a newer runtime is either the platform's change (look it up in t
   caches stay in `work/flutter-sdk` (`FLUTTER_SDK_ROOT` to share one between worktrees). `make-assets.py` made its
   pictures and its font of blocks. Its expected values come from Flutter's documentation and source: not compared with
   an emulator yet. `scripts/flutter-check.py`.
-- `testapks/loader-fixture`: a native library of loader and bionic checks inside the test app (see "Instrumentation tests").
+- `apksim://nativepace` (`NativePaceActivity`): while a color animates, 20 frames of AChoreographer's on a thread of native code's own, how long the main thread's ALooper takes to run a ready descriptor's callback, 20
+  frames on the main thread, and the display's refresh rate, as text (`loaderfixture.c`). `?crash`: 20 of the main thread's while every other Java frame throws; `?touch`: whether an
+  unbuffered touch request of the upper half's is still set when the lower half gets its DOWN. Run by `scripts/native-pace-check.py`.
+- `testapks/loader-fixture`: a native library of loader and bionic checks inside the test app (see "Instrumentation tests"). `codefixture.c`
+  beside it is a library of its own, `libcodefixture.so` (`CodeFixture`): reading `CTR_EL0`, running code it has written, and writing to Android's log.
 
 ## Comparing with the emulator
 `ApksimCmp36` is an API 36 AVD (Pixel 2 profile, so no cutout) set with `adb shell wm size 822x1782` and
@@ -200,6 +204,14 @@ See docs/conformance.md "Visual and motion checks".
 ## Wear Compose
 
 `testapks/wearapp` builds separately so the phone test app has no Wear dependencies.
-`MainActivity` uses the shared library, `ModernActivity` uses `rememberAmbientModeManager`.
+`MainActivity` uses the shared library, `ModernActivity` uses `rememberAmbientModeManager`, `ButtonsActivity` the Wear
+Input library. That one asks the shared library's stand-in (`WearableSharedLib`, version 1; `WearableInputDevice`) for
+the buttons: the crown (STEM_PRIMARY, three o'clock) and one more (STEM_1, four o'clock), on every watch. At version 0
+it said nothing was known of them (count -1). A device without `FEATURE_WATCH` has none. No watch was measured,
+and the buttons cannot be configured. Version 1 also promises `RotaryEncoderHelper`, which the older
+com.google.android.support:wearable reads the crown through (below 1 it reports no rotary input at all); 2 would promise
+`WearableDisplayHelper`, which is missing. A square display starts as ROTATION_0 in an app, in a test run and after `size`
+(`DeviceControls.naturalRotation`): Robolectric calls it turned, and the library then moves the buttons a quarter turn.
 Both keep the same list state through ambient. See the fixture README for commands.
 `MeasureActivity` shows what Health Services' client is told (health-services.md).
+`CounterTile`, `ClockTile`, `BrokenTile` and `DeepTile` are its tiles (wear-tiles.md).

@@ -25,9 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * A real GLES 2/3 and EGL 1.4 implementation behind android.opengl's Java API (ShadowSimGLES20/30, ShadowSimEGL14),
  * for code that renders offscreen through it: a scene drawn into a pbuffer and read back, as a 3D viewer's device
- * test does. The library is ANGLE (GLES on Metal) on a Mac, from work/runtime/gles or the Android SDK's emulator
- * (emulator/lib64/gles_angle), and the system's libEGL/libGLESv2 (Mesa) on Linux. Calls go through the JDK's
- * foreign function API.
+ * test does. The library is ANGLE (GLES on Metal) on a Mac ({@link #libraryDir}), and the system's libEGL/libGLESv2
+ * (Mesa) on Linux. Calls go through the JDK's foreign function API.
  *
  * <p>Used in test runs (Instrument), or with {@code -Dapksim.gles=true}; otherwise, and where no library is found, the
  * shadows fall back to Robolectric's stand-ins. A Mac window has no GLES surface to present to: a window surface is a
@@ -56,17 +55,20 @@ public final class Gl {
 
   /**
    * The folder with a GLES library's two files (ANGLE's libEGL and libGLESv2 on a Mac), or null: {@code
-   * -Dapksim.gles.dir} or APKSIM_GLES_DIR, the runtime's own {@code gles} folder, then the Android SDK emulator's. Also
+   * -Dapksim.gles.dir} or APKSIM_GLES_DIR, the runtime's own {@code gles} folder, what {@code apksim gles install}
+   * fetched, then the Android SDK emulator's: scripts/gles.sh has the same list for its status and `apksim compat`. Also
    * what native code's EGL binds to (dev.apksim.NativeWindows); {@code --gles off} leaves both without one.
    */
   public static Path libraryDir() {
     if ("false".equals(System.getProperty("apksim.gles"))) return null;
     boolean mac = System.getProperty("os.name", "").toLowerCase().contains("mac");
     List<Path> dirs = new ArrayList<>();
-    // The launcher passes both on every launch (empty when unset): a standby's own environment is an earlier launch's.
+    // The launcher passes these on every launch (empty when unset): a standby's own environment is an earlier launch's.
     String explicit = System.getProperty("apksim.gles.dir", System.getenv("APKSIM_GLES_DIR"));
     if (explicit != null && !explicit.isEmpty()) dirs.add(Path.of(explicit));
     if (System.getProperty("apksim.runtime") != null) dirs.add(Path.of(System.getProperty("apksim.runtime"), "gles"));
+    String installed = System.getProperty("apksim.gles.installed");
+    if (mac && installed != null && !installed.isEmpty()) dirs.add(Path.of(installed));
     for (String sdk : new String[] {System.getProperty("apksim.gles.sdk", System.getenv("ANDROID_HOME")),
         System.getProperty("user.home") + (mac ? "/Library/Android/sdk" : "/Android/Sdk")}) {
       if (sdk != null && !sdk.isEmpty()) dirs.add(Path.of(sdk, "emulator", "lib64", "gles_angle"));
@@ -109,7 +111,9 @@ public final class Gl {
         // not installed
       }
     }
-    System.err.println("[apksim] GLES: no GLES library found (set -Dapksim.gles.dir); GL calls do nothing");
+    System.err.println("[apksim] GLES: no OpenGL ES library "
+        + (!mac ? "(Mesa's libEGL.so.1 and libGLESv2.so.2)" : d == null ? "on this Mac (ANGLE). To get it, run: apksim gles install" : "that loads")
+        + "; GL calls do nothing");
     return false;
   }
 
@@ -122,6 +126,8 @@ public final class Gl {
     /** Loads the library, whose pthread key must be older than ANGLE's (jnigraphics.c, thread_ended). */
     static void beforeAngle() {}
     static native void bind(long getString, long getProcAddress, int stubVersion);
+    /** The function native/externaltex.c or native/msaaresolve.c has in the place of the library's [name], or 0. */
+    static native long replacement(String name, long getProcAddress);
     static native void lock();
     static native void unlock();
     static native boolean initialize(long eglInitialize, long display, int[] version);
@@ -189,6 +195,10 @@ public final class Gl {
   private static MethodHandle handle(String name, String sig) {
     SymbolLookup lib = name.startsWith("egl") ? egl : gles;
     MemorySegment fn = lib.find(name).orElseThrow(() -> new UnsupportedOperationException("GLES has no " + name));
+    if (dev.apksim.HostOs.MAC) {
+      long ours = Native.replacement(name, egl.find("eglGetProcAddress").orElseThrow().address());
+      if (ours != 0) fn = MemorySegment.ofAddress(ours);
+    }
     MemoryLayout[] params = new MemoryLayout[sig.length() - 1];
     for (int i = 1; i < sig.length(); i++) params[i - 1] = layout(sig.charAt(i));
     FunctionDescriptor d = sig.charAt(0) == 'V' ? FunctionDescriptor.ofVoid(params) : FunctionDescriptor.of(layout(sig.charAt(0)), params);

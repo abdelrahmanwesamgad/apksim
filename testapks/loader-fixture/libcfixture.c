@@ -574,9 +574,10 @@ static const char *check_dlopen(const char *dir) {
   Dl_info info;
   void *pagesize = dlsym(libc, "getpagesize");
   if (pagesize && dladdr(pagesize, &info) && info.dli_fname && strstr(info.dli_fname, "loaderfixture")) FAIL("dlsym(libc.so, getpagesize) is this library's own");
-  static const char *system_libs[] = {"libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so", "libEGL.so", "libGLESv2.so"};
+  static const char *system_libs[] = {"libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so", "libEGL.so", "libGLESv2.so", "libnativewindow.so"};
   for (size_t i = 0; i < sizeof system_libs / sizeof system_libs[0]; i++)
     if (!dlopen(system_libs[i], RTLD_NOW)) FAIL("dlopen(%s): %s", system_libs[i], dlerror());
+  if (!dlsym(dlopen("libnativewindow.so", RTLD_NOW), "AHardwareBuffer_allocate")) FAIL("dlsym(libnativewindow.so, AHardwareBuffer_allocate): %s", dlerror());
   // The APK's own libraries, by name and through a folder that holds no such file.
   if (!dlopen("libloaderfixture.so", RTLD_NOW | RTLD_NOLOAD)) FAIL("dlopen(libloaderfixture.so, RTLD_NOLOAD): %s", dlerror());
   if (dlerror()) FAIL("dlerror after a dlopen that worked");
@@ -865,6 +866,8 @@ const char *check_processors(void);
 const char *check_kernel_files(void);
 const char *check_own_memory(void);
 const char *check_walk(const char *dir);
+const char *check_fts(const char *dir);
+const char *check_fts_device(void);
 // sharedfixture.c
 const char *check_shared_memory(void);
 // futexfixture.c
@@ -910,6 +913,8 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_composeapp_LoaderFixture_checkLibc(JNI
                   : !strcmp(name, "kernelFiles")  ? check_kernel_files()
                   : !strcmp(name, "ownMemory")    ? check_own_memory()
                   : !strcmp(name, "walk")         ? check_walk(dir)
+                  : !strcmp(name, "fts")          ? check_fts(dir)
+                  : !strcmp(name, "ftsDevice")    ? check_fts_device()
                   : !strcmp(name, "sharedMemory") ? check_shared_memory()
                   : !strcmp(name, "signalMasks")  ? check_signal_masks()
                   : !strcmp(name, "signalQueue")  ? check_signal_queue()

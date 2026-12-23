@@ -771,6 +771,9 @@ documents 'text="folder: none"' "the screen restarted with a chooser open" \
   'tap-text Pick a folder' 'wait 500' 'restart apksim://documents' 'wait until textContains=saved: none present 10000'
 documents 'text="folder: #1 primary:My Trips has [Made here/, new/, note (1).txt 2, note (2).txt 2, note.txt 2], note hi"' "the next request" \
   'tap-text Pick a folder' 'wait 500' 'pick /sdcard/My Trips'
+# (That restart left the screen alone in the task, where the last `back` would end the app.)
+drive restart 'wait 2000' >/dev/null
+documents 'text="folder: none"' "the screen over the first one" 'open apksim://documents' 'wait until textContains=saved: none present 10000'
 documents 'pick cancel -> no picker is waiting' "a chooser whose activity is gone" 'tap-text Export report' 'wait 500' process-death 'wait 1000' 'pick cancel'
 drive back 'wait 1000' >/dev/null
 

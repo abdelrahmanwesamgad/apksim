@@ -346,7 +346,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     raster thread's 2.5 s are in `glLinkProgram`, waiting for Metal's compiler; the same without the sandbox). Impeller's external-texture pipeline does not link (ANGLE's Metal has no
     `GL_OES_EGL_image_external_essl3`): a line in the log, and video or camera textures are not drawn. A descriptor that is ready on the main ALooper (the engine's tasks are a timerfd there) is a message to the main Looper, which waits for
     Host's next vsync line while something animates, and a frame takes several: animations miss frames. Missing imports: `libvulkan.so`'s `vk*` in TU Expense's llama.cpp libraries.
-  - *Debug builds* (Dart's JIT; `flutter attach`, hot reload and hot restart: adb.md). The engine starts Dart's VM with `--no_write_protect_code`,
+  - *Debug builds* (Dart's JIT; `flutter attach`, hot reload and hot restart: adb.md "Installing another build of the running app", checked by `scripts/flutter-run-check.py`). The engine starts Dart's VM with `--no_write_protect_code`,
     code pages writable and executable at once, and macOS refuses those: "mmap failed: 13 (Permission denied)", exit 134. The VM can also flip its
     pages between the two (its engines for Apple's systems do), but the engine takes no VM flag from outside but those on its own list, and ends the
     process at this one. So `dart_write_protect` (`elfloader.c`, `libflutter.so` only) changes two of the engine's constants in this process's copy:

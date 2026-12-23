@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise release signing decisions without a keychain or an Apple submission."""
+import plistlib
 import runpy
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import call, patch
@@ -45,6 +47,24 @@ class SigningChecks(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             sign["submit"]("test.zip", [])
         run.assert_called_once()
+
+    def test_java_entitlements(self):
+        # Signing drops Temurin's list: 0.99.0 to 0.103.0 lacked the last of these, and no Flutter app started (issue 1207).
+        self.assertEqual(sign["JAVA_ENTITLEMENTS"], {f"com.apple.security.cs.{name}": True for name in (
+            "allow-dyld-environment-variables", "allow-jit", "allow-unsigned-executable-memory", "disable-library-validation")})
+        with tempfile.TemporaryDirectory() as directory:
+            plist = sign["write_entitlements"](Path(directory))
+            self.assertEqual(plistlib.loads(plist.read_bytes()), sign["JAVA_ENTITLEMENTS"])
+
+    @patch("subprocess.run")
+    def test_java_without_an_entitlement_is_refused(self, run):
+        for name in sign["JAVA_ENTITLEMENTS"]:
+            run.reset_mock()
+            signed = {key: True for key in sign["JAVA_ENTITLEMENTS"] if key != name}
+            run.return_value = subprocess.CompletedProcess([], 0, plistlib.dumps(signed))
+            with self.assertRaises(SystemExit):
+                sign["check_java"](Path("java"), Path("unused"))
+            run.assert_called_once()  # refused before anything is built or run
 
 
 if __name__ == "__main__":

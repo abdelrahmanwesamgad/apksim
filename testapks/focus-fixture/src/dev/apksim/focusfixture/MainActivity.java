@@ -4,10 +4,14 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Three rows of three focusable Views that handle no key themselves; logs which one is focused or clicked. */
+/**
+ * Three rows of three focusable Views; logs which one is focused or clicked. Only cell12 handles a key itself: it takes
+ * the up arrow, as a list or a game does, so the focus must stay on it.
+ */
 public class MainActivity extends Activity {
   @Override
   protected void onCreate(Bundle state) {
@@ -27,6 +31,13 @@ public class MainActivity extends Activity {
           if (focused) Log.i("focusfixture", "focus " + name);
         });
         cell.setOnClickListener(v -> Log.i("focusfixture", "click " + name));
+        if (r == 1 && c == 2) {
+          cell.setOnKeyListener((v, code, event) -> {
+            if (code != KeyEvent.KEYCODE_DPAD_UP) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) Log.i("focusfixture", "key " + name);
+            return true;
+          });
+        }
         row.addView(cell, new LinearLayout.LayoutParams(0, 200, 1));
       }
       grid.addView(row);

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks that an arrow or Tab moves the focus between Views (issue 1221), on testapks/focus-fixture: a grid of three
-rows of three focusable Views that handle no key. On a device ViewRootImpl moves the focus when no view takes the key.
+rows of three focusable Views, of which only cell12 handles a key, the up arrow. On a device ViewRootImpl moves the focus
+when no view takes the key, and only then.
 A phone starts in touch mode, so its first key only gives the first cell the focus; a TV starts with it focused.
 
     scripts/focus-check.py        both devices, on this checkout; exits 1 if any check fails"""
@@ -13,7 +14,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 APK = ROOT / "testapks/focus-fixture/focus-fixture.apk"
 MOVES = [("DPAD_RIGHT", "focus cell01"), ("DPAD_RIGHT", "focus cell02"), ("DPAD_RIGHT", None),  # the edge
-         ("DPAD_DOWN", "focus cell12"), ("DPAD_LEFT", "focus cell11"), ("DPAD_UP", "focus cell01"),
+         ("DPAD_DOWN", "focus cell12"), ("DPAD_UP", "key cell12"),  # the view takes it: no move
+         ("DPAD_LEFT", "focus cell11"), ("DPAD_UP", "focus cell01"),
          ("TAB", "focus cell02"), ("TAB shift", "focus cell01"), ("DPAD_CENTER", "click cell01")]
 
 
@@ -42,7 +44,7 @@ def run(device, moves):
         for key, want in moves:
             before = len(log.read_text(errors="replace"))
             drive("key " + key, "wait 300")
-            got = re.findall(r"focusfixture: ((?:focus|click) cell\d\d)", log.read_text(errors="replace")[before:])
+            got = re.findall(r"focusfixture: ((?:focus|click|key) cell\d\d)", log.read_text(errors="replace")[before:])
             ok = got == ([want] if want else [])
             failed += not ok
             print(("ok   " if ok else "FAIL ") + f"{device}: {key}: {want or 'nothing'}" + ("" if ok else f", got {got}"))

@@ -1948,7 +1948,7 @@ public class Host {
         lastFinished = above.get();
         moveTo(above, 0);
         destroyActivity(above);
-        results.finished(above.get());
+        results.finished(above);
       }
       // As ActivityThread: a resumed one is paused around onNewIntent; a stopped one gets it before onRestart.
       if (running.get().isResumed()) running.pause();
@@ -1981,7 +1981,8 @@ public class Host {
     Intent next;
     ActivityResults results = controls.results();
     while ((next = shadowOf(app).getNextStartedActivity()) != null) {
-      Activity requester = stack.isEmpty() ? null : stack.peek().get();
+      ActivityController<? extends Activity> asking = stack.isEmpty() ? null : stack.peek();
+      Activity requester = asking == null ? null : asking.get();
       boolean forResult = results.claim(requester, next);
       ComponentName c = next.getComponent();
       // Delivered by the system for another app (SystemLink): the token its result goes back under.
@@ -1996,7 +1997,7 @@ public class Host {
         }
         if (c == null) {
           if (forResult) {
-            results.outside(stack.peek(), next);  // a picker, or cancelled
+            results.outside(asking, next);  // a picker, or cancelled
           } else if (android.provider.Settings.ACTION_SETTINGS.equals(next.getAction()) && next.getPackage() == null) {
             // Apps expect a system Settings activity. Give the user a way back when there is none.
             System.err.println("[apksim] Android Settings is unavailable. Use locale fr-FR or launch with --locale fr-FR.");
@@ -2018,9 +2019,9 @@ public class Host {
       if (!c.getPackageName().equals(System.getProperty("apksim.package"))) {
         if (SystemLink.startable(c)) {
           // Another app the system runs: it opens there, and a result comes back with `system result`.
-          SystemLink.start(forResult ? results.elsewhere(requester, next) : 0, next, c);
+          SystemLink.start(forResult ? results.elsewhere(asking, next) : 0, next, c);
         } else if (forResult) {
-          results.outside(stack.peek(), next);
+          results.outside(asking, next);
         } else if (!DeviceControls.openOnHost(next)) {
           System.err.println("[apksim] intent leaves the app, ignored: " + next);
         }
@@ -2039,15 +2040,15 @@ public class Host {
         if (covered && !requester.isFinishing()) requester.finish();
         return null;
       });
-      if (forResult) results.started(stack.peek(), requester, next);
-      if (token != 0) results.startedFor(stack.peek().get(), token);
+      if (forResult) results.started(stack.peek(), asking, next);
+      if (token != 0) results.startedFor(stack.peek(), token);
     }
     while (!stack.isEmpty() && stack.peek().get().isFinishing()) {
       ActivityController<? extends Activity> done = stack.pop();
       lastFinished = done.get();
       moveTo(done, 0);  // a clear-task start's old activities may be paused or stopped already
       destroyActivity(done);
-      results.finished(done.get());  // its setResult, delivered before the requester resumes
+      results.finished(done);  // its setResult, delivered before the requester resumes
       ActivityController<? extends Activity> below = stack.peek();
       if (below != null) arrange(new ArrayList<>(stack), false);
     }
@@ -2060,7 +2061,7 @@ public class Host {
       it.remove();
       moveTo(c, 0);  // onStop first: arrange leaves a finishing one as it was (paused, in a hand-off)
       destroyActivity(c);
-      results.finished(c.get());
+      results.finished(c);
       removed = true;
     }
     // What it covered may now show: under a see-through top, the one below it is paused and visible again (it

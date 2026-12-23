@@ -23,14 +23,10 @@ import org.robolectric.shadows.ShadowActivity;
  * (DocumentChooser, DeviceDocuments); anything else is cancelled, as if the user pressed Back.
  */
 final class ActivityResults {
-  /** {@code record}: where the requester is after it was recreated, for a request that waits for a person. */
-  private record Request(ActivityController<? extends Activity> record, Activity asked, Intent intent) {
-    Request(Activity asked, Intent intent) {
-      this(null, asked, intent);
-    }
-
+  /** {@code record}: the activity that asks, which may be recreated before the answer: then the new instance gets it. */
+  private record Request(ActivityController<? extends Activity> record, Intent intent) {
     Activity requester() {
-      return record != null ? record.get() : asked;
+      return record.get();
     }
 
     /** Whether it asks for a place on the device's storage: a folder, or where to save a file. */
@@ -54,11 +50,12 @@ final class ActivityResults {
     }
   }
 
-  private final Map<Activity, Request> inApp = new IdentityHashMap<>();
+  // By the activity asked, as its controller: a recreated one answers too.
+  private final Map<ActivityController<? extends Activity>, Request> inApp = new IdentityHashMap<>();
   // Across apps (SystemLink): this app's requests waiting on another app's activity, by id; and this app's activities
   // the system started for another app's request, with the token their result goes back under.
   private final Map<Integer, Request> elsewhere = new java.util.HashMap<>();
-  private final Map<Activity, Integer> forOther = new IdentityHashMap<>();
+  private final Map<ActivityController<? extends Activity>, Integer> forOther = new IdentityHashMap<>();
   private int nextId = 1;
   private Request picking;
   private int pickTicket = -1;
@@ -75,12 +72,12 @@ final class ActivityResults {
   }
 
   /** An in-app activity started for a result: its result goes to the requester when it finishes. */
-  void started(ActivityController<? extends Activity> c, Activity requester, Intent intent) {
-    inApp.put(c.get(), new Request(requester, intent));
+  void started(ActivityController<? extends Activity> c, ActivityController<? extends Activity> requester, Intent intent) {
+    inApp.put(c, new Request(requester, intent));
   }
 
   /** A for-result intent the system starts in another app: the id its result comes back under. */
-  int elsewhere(Activity requester, Intent intent) {
+  int elsewhere(ActivityController<? extends Activity> requester, Intent intent) {
     int id = nextId++;
     elsewhere.put(id, new Request(requester, intent));
     return id;
@@ -101,19 +98,19 @@ final class ActivityResults {
   }
 
   /** An activity started here for another app's request: its result goes back to the system under {@code token}. */
-  void startedFor(Activity a, int token) {
-    forOther.put(a, token);
+  void startedFor(ActivityController<? extends Activity> c, int token) {
+    forOther.put(c, token);
   }
 
-  void finished(Activity done) {
+  void finished(ActivityController<? extends Activity> done) {
     Integer token = forOther.remove(done);
     if (token != null) {
-      ShadowActivity s = shadowOf(done);
+      ShadowActivity s = shadowOf((Activity) done.get());
       SystemLink.result(token, s.getResultCode(), s.getResultIntent());
     }
     Request r = inApp.remove(done);
     if (r == null) return;
-    ShadowActivity s = shadowOf(done);
+    ShadowActivity s = shadowOf((Activity) done.get());
     deliver(r, s.getResultCode(), s.getResultIntent());
   }
 
@@ -134,7 +131,7 @@ final class ActivityResults {
 
   /** A for-result intent no activity here handles: a picker, or cancelled. */
   void outside(ActivityController<? extends Activity> requester, Intent intent) {
-    Request r = new Request(requester, requester.get(), intent);
+    Request r = new Request(requester, intent);
     String action = String.valueOf(intent.getAction());
     if (action.equals("android.content.pm.action.REQUEST_PERMISSIONS")) return;  // Permissions answers these
     boolean picker = action.equals(Intent.ACTION_OPEN_DOCUMENT) || action.equals(Intent.ACTION_GET_CONTENT)
@@ -247,7 +244,7 @@ final class ActivityResults {
 
   /**
    * pick FILE... | pick cancel: answers a waiting picker from the control channel. For a folder or a file to save: one
-   * path under /sdcard, spaces and all.
+   * path under /sdcard, with its spaces (two in a row come as one: Control splits the line).
    */
   String pick(String[] a) {
     if (picking == null) return "no picker is waiting";

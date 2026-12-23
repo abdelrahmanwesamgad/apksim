@@ -110,7 +110,7 @@ A failed save or relaunch returns a previously visible task to the foreground. A
 Other controls include `debug layout on|off|toggle` (Show layout bounds, Views and Compose; minified
 Compose apps need a `recreate`), `a11y [show]` (unlabeled controls, touch targets under 48 dp), `pick FILE...|cancel`
 (answers a document/photo picker). Activities started for a result now get one (`ActivityResults`): an in-app
-activity's setResult when it finishes; OPEN_DOCUMENT/GET_CONTENT/PICK/PICK_IMAGES open the Mac file panel (sheet;
+activity's setResult when it finishes (to the one that asked, also when either was recreated meanwhile: a request is kept by `ActivityController`, not by instance); OPEN_DOCUMENT/GET_CONTENT/PICK/PICK_IMAGES open the Mac file panel (sheet;
 headless: `pick`) and return `content://dev.apksim.files/N/NAME` (`PickedFiles`: name, size, stream); ACTION_OPEN_DOCUMENT_TREE (a folder)
 and ACTION_CREATE_DOCUMENT (saving a file) are chosen on the device's own storage, below; anything else
 leaving the app answers RESULT_CANCELED. They resolve to a stand-in for the system's documents app (`InstallState.standInPicker`), as
@@ -122,7 +122,7 @@ A folder or a place to save (`DocumentChooser`, `DeviceDocuments` in storage-and
 folders of /sdcard (it opens where EXTRA_INITIAL_URI says, else in Download for a file and at the top for a folder), "New folder", a name field for a file, and "Use this folder" or "Save". The app's own framework draws it, so every kind of run
 has a way to answer (a window, headless with `tap-text`, serve and beam, whose tabs may not send `pick`), and no Mac panel, native code or sandbox
 rule is needed: a Mac panel could only refuse every folder outside the instance's data. Nothing outside /sdcard can be chosen. `pick` answers it too and closes the
-dialog. It takes the rest of the line as one path, spaces and all (a path of the file kinds still ends at a space), under /sdcard, /storage/emulated/0, /storage/self/primary or /mnt/sdcard:
+dialog. It takes the rest of the line as one path, with its spaces, two in a row as one (a path of the file kinds still ends at a space), under /sdcard, /storage/emulated/0, /storage/self/primary or /mnt/sdcard:
 - a folder: `pick /sdcard/My Trips`, made if it is not there; `pick` alone is an error;
 - a file: `pick` saves the suggested name (EXTRA_TITLE) in Download, numbered if it is taken (`a (1).pdf`); `pick /sdcard/Documents/` the same in that
   folder (a slash at the end, or a folder that is there); `pick /sdcard/Documents/a.pdf` that file, the one that is there if there is one, as a device

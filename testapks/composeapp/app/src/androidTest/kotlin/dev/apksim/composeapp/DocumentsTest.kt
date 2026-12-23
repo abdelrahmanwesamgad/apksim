@@ -142,6 +142,9 @@ class DocumentsTest {
     val root = of("primary:")
     assertEquals(mapOf("Android" to true, "Download" to true, "Saf Trips" to false), root.filterKeys { it in setOf("Android", "Download", "Saf Trips") })
     assertFalse("data" in of("primary:Android"))
+    // Nor under an id of the app's own making, with a slash too many.
+    val flags = resolver.query(DocumentsContract.buildDocumentUri(AUTHORITY, "primary:Download/"), arrayOf(Document.COLUMN_FLAGS), null, null, null)!!.use { c -> c.moveToFirst(); c.getInt(0) }
+    assertTrue(flags and Document.FLAG_DIR_BLOCKS_OPEN_DOCUMENT_TREE != 0)
   }
 
   // ContentResolver asked it in a way DocumentsProvider refuses.

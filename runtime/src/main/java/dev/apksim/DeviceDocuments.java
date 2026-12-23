@@ -112,8 +112,10 @@ public final class DeviceDocuments extends FileSystemProvider {
   /** The {@link #relative} path of a document of this provider, or null: "primary:Documents/a.pdf" is "Documents/a.pdf". */
   static String relativeOfId(String id) {
     if (!id.startsWith(VOLUME + ":")) return null;
-    String rel = id.substring(VOLUME.length() + 1);
-    return List.of(rel.split("/")).contains("..") ? null : rel;
+    // Of an app's own making it may have a slash too many, which must not get Download past blockedFromTree.
+    List<String> names = new java.util.ArrayList<>(List.of(id.substring(VOLUME.length() + 1).split("/")));
+    names.removeIf(n -> n.isEmpty() || n.equals("."));
+    return names.contains("..") ? null : String.join("/", names);
   }
 
   /**

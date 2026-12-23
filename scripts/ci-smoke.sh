@@ -728,6 +728,10 @@ drive 'tap-text Open doc' 'wait 500' recreate 'wait 800' 'pick /work/sample-doc.
   | grep -q 'text="doc: #1 sample-doc.txt (19 bytes) = apksim-doc-bytes-42"' \
   || { echo "a picker's answer did not reach the activity that was recreated while it waited" >&2; exit 1; }
 rm -f "$PICK_DOC"
+# So does the answer of one of the app's own activities, recreated with the one that asked it.
+drive 'tap-text Choose trip' 'wait 1000' recreate 'wait 1000' 'tap-text Alps ski trip' 'wait 1000' nodes \
+  | grep -q 'text="trip: Alps ski trip"' \
+  || { echo "an activity's answer did not reach the one that asked, both recreated while it waited" >&2; exit 1; }
 
 # A folder (ACTION_OPEN_DOCUMENT_TREE) and a place to save a file (ACTION_CREATE_DOCUMENT) on the device's storage: by
 # `pick`, whose wrong answers leave the request waiting, and by hand in the chooser, which moves to a recreated activity.
@@ -760,6 +764,13 @@ documents 'text="/sdcard/My Trips"' "a folder opened in the chooser, after a rec
 documents 'text="folder: #4 primary:My Trips has [new/, note (1).txt 2, note.txt 2], note hi"' "the chooser after a recreate" \
   'tap-text Use this folder'
 documents 'text="saved: #4 cancelled"' "Back in the chooser" 'tap-text Export report' 'wait 500' back
+documents 'text="/sdcard/My Trips/Made here"' "a folder made in the chooser" \
+  'tap-text Pick a folder' 'wait 500' 'tap-text New folder' 'wait 500' 'type Made here' 'wait 300' 'tap-text CREATE'
+documents 'text="folder: #5 primary:My Trips/Made here has [], note hi"' "the folder made there" 'tap-text Use this folder'
+documents 'text="folder: none"' "the screen restarted with a chooser open" \
+  'tap-text Pick a folder' 'wait 500' 'restart apksim://documents' 'wait until textContains=saved: none present 10000'
+documents 'text="folder: #1 primary:My Trips has [Made here/, new/, note (1).txt 2, note (2).txt 2, note.txt 2], note hi"' "the next request" \
+  'tap-text Pick a folder' 'wait 500' 'pick /sdcard/My Trips'
 documents 'pick cancel -> no picker is waiting' "a chooser whose activity is gone" 'tap-text Export report' 'wait 500' process-death 'wait 1000' 'pick cancel'
 drive back 'wait 1000' >/dev/null
 

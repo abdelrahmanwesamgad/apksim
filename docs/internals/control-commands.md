@@ -196,6 +196,8 @@ a recreation; Compose then scrolled to it), which a cold launch never showed. Th
 always assigned" when that flag is set, and per window `touch|keys`, the window focus and the focused view's class; in
 test runs through `executeShellCommand("apksim touchmode")`. Test runs get the starting mode only (Robolectric's
 injection does not leave touch mode on keys). `-Dapksim.touchMode=false` leaves all of it as before (launches cold).
+An arrow or Tab no view takes then moves the focus (issue 1221), through ViewRootImpl's own
+`performFocusNavigation`, which the direct dispatch also bypassed; `scripts/focus-check.py` on `testapks/focus-fixture`.
 `TouchModeTest`, `ci-smoke.sh` (the Linux image starts no standby unless asked, so the warm case is checked by hand: launch twice,
 `restart apksim://composeapp/trips`, `touchmode` must show no `focus=`).
 `screenreader [on|off|status|next|previous|first|last|focus|activate|traversal|log [N|clear]|outline on|off]` (`ScreenReader`,
